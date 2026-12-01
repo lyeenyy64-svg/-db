@@ -11102,6 +11102,74 @@ function MainApp({ authUser, onLogout }) {
     const [showAddForm,   setShowAddForm]   = useState(false);
     const [addFields,     setAddFields]     = useState({ agencyName:"", brandRaw:"B", debtorName:"", requestAmount:"", amountDetail:"", requestDate:"", condition:"", agencyPerson:"", agencyPhone:"", cost:"", activities:"", monthlyUpdates:[], recoveredAmount:"" });
 
+    // ─── 활동기록 등록: 파일(활동일지 PDF/TXT)을 읽어 파일명과 같은 채무자의 추심의뢰 활동사항에 추가 ───
+    // 파일명(확장자 제외)=채무자명. 스캔본 PDF는 서버(/api/ai/extract-pdf-text)가 OCR로 읽는다.
+    const [actRows,    setActRows]    = useState(null);   // null=모달 닫힘, 배열=미리보기 중
+    const [actReading, setActReading] = useState(false);
+    const [actSaving,  setActSaving]  = useState(false);
+    const actFileRef = useRef(null);
+    const normNm = (s) => String(s || "").replace(/\(.*?\)|\s+|㈜|주식회사/g, "").toLowerCase();
+    const cleanActText = (t) => String(t || "").split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(l => l && !/소속\s*그룹.*(출력\s*날짜|사용자명)/.test(l)) // 출력 머리글(소속그룹/사용자명/출력날짜)은 제외
+      .join("\n");
+
+    const handleActFiles = async (fileList) => {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+      setActReading(true);
+      const rows = [];
+      for (const f of files) {
+        const base = f.name.replace(/\.[^.]+$/, "").trim();
+        const cands = orders.filter(o => normNm(o.debtorName) === normNm(base));
+        const row = { key: `${f.name}_${rows.length}`, fileName: f.name, name: base, candIds: cands.map(o => o.id), orderId: cands.length === 1 ? cands[0].id : "", text: "", err: "" };
+        try {
+          if (/\.pdf$/i.test(f.name)) {
+            const res = await fetch("/api/ai/extract-pdf-text", { method: "POST", headers: { "Content-Type": "application/pdf" }, body: f });
+            const d2 = await res.json();
+            if (d2.error) row.err = d2.error;
+            else if (!d2.text) row.err = d2.warning || "텍스트를 추출할 수 없습니다";
+            else row.text = cleanActText(d2.text);
+          } else if (/\.(txt|csv)$/i.test(f.name)) {
+            row.text = cleanActText(await f.text());
+          } else {
+            row.err = "지원하지 않는 파일 형식입니다 (PDF/TXT만 가능)";
+          }
+        } catch (e) { row.err = `읽기 실패: ${e.message}`; }
+        if (!cands.length && !row.err) row.err = `추심의뢰에서 "${base}" 채무자를 찾지 못했습니다 — 아래에서 직접 선택하세요`;
+        rows.push(row);
+      }
+      setActReading(false);
+      setActRows(rows);
+    };
+
+    const handleSaveActRows = () => {
+      const stamp = today().replace(/-/g, ".");
+      const targets = (actRows || []).filter(r => r.orderId && r.text.trim());
+      if (!targets.length) { showToast("등록할 항목이 없습니다 (채무자 선택·내용 확인)"); return; }
+      setActSaving(true);
+      let added = 0, dup = 0;
+      const updatedMap = new Map();
+      const cur0 = new Map(orders.map(o => [o.id, o]));
+      for (const r of targets) {
+        const base = updatedMap.get(r.orderId) || cur0.get(r.orderId);
+        if (!base) continue;
+        const body = r.text.trim();
+        if ((base.activities || "").includes(body)) { dup++; continue; } // 같은 파일을 다시 올려도 중복 등록 안 함
+        const entry = `[${stamp} 활동일지]\n${body}`;
+        const next = { ...base, activities: base.activities ? `${base.activities}\n\n${entry}` : entry };
+        updatedMap.set(r.orderId, next);
+        added++;
+      }
+      for (const [id, o] of updatedMap) saveCollectionEdit(id, { activities: o.activities });
+      if (updatedMap.size) {
+        setData(prev => ({ ...prev, collectionOrders: prev.collectionOrders.map(o => updatedMap.get(o.id) || o) }));
+      }
+      setActSaving(false);
+      setActRows(null);
+      showToast(`활동기록 ${added}건 등록${dup ? ` (중복 ${dup}건 제외)` : ""}`);
+    };
+
     const agencies = useMemo(() => [...new Set(orders.map(o => o.agencyName).filter(Boolean))], [orders]);
 
     const filtered = useMemo(() => {
@@ -11324,6 +11392,17 @@ function MainApp({ authUser, onLogout }) {
               <I name="plus" size={14} /> 데이터 추가
             </button>
           )}
+          {canEdit && (
+            <>
+              <input ref={actFileRef} type="file" multiple accept=".pdf,.txt,.csv" style={{ display: "none" }}
+                onChange={e => { handleActFiles(e.target.files); e.target.value = ""; }} />
+              <button onClick={() => actFileRef.current?.click()} disabled={actReading}
+                title="활동일지 파일(파일명=채무자명)을 선택하면 해당 채무자의 활동사항에 등록합니다"
+                style={{ display: "flex", alignItems: "center", gap: 5, padding: "7px 14px", borderRadius: 8, background: "#f59e0b18", color: "#d97706", fontSize: 12, fontWeight: 600, border: "1px solid #f59e0b50", cursor: actReading ? "wait" : "pointer", flexShrink: 0 }}>
+                <I name="upload" size={14} /> {actReading ? "파일 읽는 중..." : "활동기록 등록"}
+              </button>
+            </>
+          )}
         </div>
 
         {/* 정렬 헤더 */}
@@ -11540,6 +11619,48 @@ function MainApp({ authUser, onLogout }) {
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               {matchingOrder.debtorId && <button onClick={() => handleManualMatch(matchingOrder.id, null)} style={{ padding: "7px 14px", borderRadius: 8, fontSize: 12, fontWeight: 600, background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca", cursor: "pointer" }}>연결 해제</button>}
               <button onClick={() => { setMatchingOrder(null); setMatchQ(""); }} style={{ padding: "7px 14px", borderRadius: 8, fontSize: 12, background: "var(--bg)", color: "var(--tm)", border: "1px solid var(--brd)", cursor: "pointer" }}>취소</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 활동기록 등록 미리보기 */}
+      {actRows && (
+        <div onClick={() => setActRows(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: "var(--card)", borderRadius: 16, padding: 24, width: 720, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.25)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>활동기록 등록 — 내용 확인</div>
+              <button onClick={() => setActRows(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--tm)" }}><I name="close" size={18} /></button>
+            </div>
+            <div style={{ fontSize: 12, color: "var(--tm)", marginBottom: 14 }}>
+              파일명과 같은 채무자의 추심의뢰 "활동사항"에 오늘 날짜로 추가됩니다. 스캔본은 OCR 결과라 오타가 있을 수 있으니 확인·수정 후 등록하세요.
+            </div>
+            {actRows.map((r, i) => {
+              const setR = (patch) => setActRows(prev => prev.map((x, xi) => xi === i ? { ...x, ...patch } : x));
+              const optIds = r.candIds.length ? r.candIds : orders.map(o => o.id);
+              return (
+                <div key={r.key} style={{ border: "1px solid var(--brd)", borderRadius: 10, padding: 12, marginBottom: 10, background: "var(--bg)" }}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 13, fontWeight: 700 }}>{r.fileName}</span>
+                    <select value={r.orderId} onChange={e => setR({ orderId: e.target.value })}
+                      style={{ padding: "5px 8px", borderRadius: 6, fontSize: 12, border: "1px solid var(--brd)", background: "var(--card)", color: "var(--tp)", maxWidth: 360 }}>
+                      <option value="">— 채무자 선택 —</option>
+                      {optIds.map(id => { const o = orders.find(x => x.id === id); return o ? <option key={id} value={id}>{o.debtorName} · {o.brandRaw || o.brand} · {o.agencyName || ""} · {o.requestDate || ""}</option> : null; })}
+                    </select>
+                    {r.candIds.length > 1 && <span style={{ fontSize: 11, color: "#d97706" }}>동명 {r.candIds.length}건 — 직접 선택</span>}
+                    <button onClick={() => setActRows(prev => prev.filter((_, xi) => xi !== i))} style={{ marginLeft: "auto", fontSize: 11, padding: "2px 8px", borderRadius: 5, background: "#fef2f2", color: "#ef4444", border: "1px solid #fecaca", cursor: "pointer" }}>제외</button>
+                  </div>
+                  {r.err && <div style={{ fontSize: 12, color: "#d97706", marginBottom: 6 }}>{r.err}</div>}
+                  <KoreanTextarea value={r.text} onChange={e => setR({ text: e.target.value })} rows={6} placeholder="등록할 활동 내용"
+                    style={{ padding: "8px 10px", fontSize: 12, borderRadius: 8, border: "1px solid var(--brd)", background: "var(--card)", color: "var(--tp)", width: "100%", boxSizing: "border-box", resize: "vertical" }} />
+                </div>
+              );
+            })}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 6 }}>
+              <button onClick={() => setActRows(null)} style={{ padding: "8px 16px", borderRadius: 8, fontSize: 13, background: "var(--bg)", color: "var(--tm)", border: "1px solid var(--brd)", cursor: "pointer" }}>취소</button>
+              <button onClick={handleSaveActRows} disabled={actSaving} style={{ padding: "8px 18px", borderRadius: 8, fontSize: 13, fontWeight: 600, background: "var(--acc)", color: "#fff", border: "none", cursor: "pointer" }}>
+                {(actRows || []).filter(r => r.orderId && r.text.trim()).length}건 등록
+              </button>
             </div>
           </div>
         </div>
