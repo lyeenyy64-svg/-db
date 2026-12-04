@@ -273,6 +273,24 @@ const MIGRATIONS = [
       return `덕진 → 혜원 이관 ${moved}건 (지정 11명 기준, 공백 표기 변형 포함 최대 12개 해시)`;
     },
   },
+  {
+    // 변경일(effective_date)이 입금일보다 늦어서 과거 입금이 현재 담당자(현진/혜원)로 잡히던 문제 보정:
+    // 직전 담당자(prev_assignee)의 이력이 가장 처음이 아니면, 아주 이른 날짜로 직전 담당자 이력을 깔아 둔다.
+    id: "2026-12-04-assignee-history-baseline",
+    run(db) {
+      const rows = db.prepare("SELECT id, prev_assignee FROM debtors WHERE prev_assignee IS NOT NULL AND prev_assignee != ''").all();
+      const first = db.prepare("SELECT assignee FROM assignee_history WHERE debtor_id = ? ORDER BY effective_date ASC, id ASC LIMIT 1");
+      const ins = db.prepare("INSERT OR IGNORE INTO assignee_history (debtor_id, assignee, effective_date) VALUES (?, ?, '2000-01-01')");
+      let fixed = 0;
+      db.transaction(() => {
+        for (const d of rows) {
+          const f = first.get(d.id);
+          if (!f || f.assignee !== d.prev_assignee) { ins.run(d.id, d.prev_assignee); fixed++; }
+        }
+      })();
+      return `기준 이력 보정 ${fixed}건 (전체 ${rows.length}건 검사)`;
+    },
+  },
 ];
 
 (async () => {

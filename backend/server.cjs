@@ -1211,6 +1211,10 @@ app.get("/api/payments", (req, res) => {
              (SELECT ah.assignee FROM assignee_history ah
                WHERE ah.debtor_id = d.id AND ah.effective_date <= p.payment_date
                ORDER BY ah.effective_date DESC, ah.id DESC LIMIT 1),
+             -- 변경일보다 이전 입금: 현재 담당자가 아니라 이력상 가장 처음 담당자에게 귀속
+             (SELECT ah.assignee FROM assignee_history ah
+               WHERE ah.debtor_id = d.id
+               ORDER BY ah.effective_date ASC, ah.id ASC LIMIT 1),
              d.assignee
            ) AS assignee,
            d.hub_name AS hubName, d.hub_code AS hubCode,
