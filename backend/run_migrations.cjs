@@ -146,22 +146,53 @@ const MIGRATIONS = [
     },
   },
   {
-    // 심훈(장기채권) 담당자 덕진 → 현진. 과거 입금 실적도 현진으로 귀속되도록 이력을 현진 1건으로 교체하고,
-    // 상세 화면에 "덕진 → 현진 변경"으로 보이도록 prev_assignee 를 남긴다.
+    // (대체됨) 심훈 1건만 바꾸던 작업 — 아래 "2026-12-04-duckjin-to-hyunjin-all" 가 대신 처리한다.
     id: "2026-12-04-simhun-assignee-to-hyunjin",
+    run() { return "대체됨(전체 이관 작업에서 처리)"; },
+  },
+  {
+    // 덕진 담당 채무자 전부를 현진(배현진)으로 이관. 오늘부터 현진으로 귀속되고, 과거 입금 실적은 덕진 몫으로 그대로 남는다.
+    // 상세 화면에는 prev_assignee 로 "덕진 → 현진 변경"이 표시된다. 담당자 목록(app_config)에도 현진을 추가한다(미배정 방지).
+    // 앞서 심훈 1건이 이력 없이(현진 단독 이력) 넘어간 경우도 과거 이력을 덕진으로 복원한다.
+    id: "2026-12-04-duckjin-to-hyunjin-all",
     run(db) {
-      const rows = db.prepare("SELECT id, name, assignee, date(created_at) AS cd FROM debtors WHERE name = ? AND category = ? AND assignee = ?").all("심훈", "장기채권", "덕진");
-      if (rows.length !== 1) throw new Error(`심훈(장기채권/덕진) 대상이 ${rows.length}명 — 1명이어야 합니다`);
-      const d = rows[0];
+      const FROM = "덕진", TO = "현진";
       if (!db.prepare("PRAGMA table_info(debtors)").all().some(c => c.name === "prev_assignee")) db.exec("ALTER TABLE debtors ADD COLUMN prev_assignee TEXT");
+      const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const rows = db.prepare("SELECT id, name, assignee, prev_assignee, date(created_at) AS cd FROM debtors WHERE assignee = ? OR (assignee = ? AND prev_assignee = ?)").all(FROM, TO, FROM);
+      const hist = db.prepare("SELECT effective_date, assignee FROM assignee_history WHERE debtor_id = ? ORDER BY effective_date, id");
+      const upsert = db.prepare("INSERT INTO assignee_history (debtor_id, assignee, effective_date) VALUES (?, ?, ?) ON CONFLICT(debtor_id, effective_date) DO UPDATE SET assignee = excluded.assignee");
+      const log = db.prepare("INSERT INTO debtor_edit_log (debtor_id, debtor_name, changed_by, field_name, field_label, old_value, new_value) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      let moved = 0, restored = 0;
       db.transaction(() => {
-        db.prepare("UPDATE debtors SET prev_assignee = ?, assignee = ?, updated_at = datetime('now','localtime') WHERE id = ?").run("덕진", "현진", d.id);
-        db.prepare("DELETE FROM assignee_history WHERE debtor_id = ?").run(d.id);
-        db.prepare("INSERT INTO assignee_history (debtor_id, assignee, effective_date) VALUES (?, ?, ?)").run(d.id, "현진", d.cd || "2024-01-01");
-        db.prepare("INSERT INTO debtor_edit_log (debtor_id, debtor_name, changed_by, field_name, field_label, old_value, new_value) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(d.id, d.name, "시스템", "assignee", "담당자", "덕진", "현진");
+        for (const d of rows) {
+          const base = d.cd || "2024-01-01";
+          if (d.assignee === FROM) {
+            if (!hist.all(d.id).length) upsert.run(d.id, FROM, base);
+            db.prepare("UPDATE debtors SET prev_assignee = ?, assignee = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(FROM, TO, d.id);
+            upsert.run(d.id, TO, today);
+            log.run(d.id, d.name, "시스템", "assignee", "담당자", FROM, TO);
+            moved++;
+          } else {
+            const h = hist.all(d.id);
+            if (h.length === 1 && h[0].assignee === TO && h[0].effective_date < today) {
+              db.prepare("DELETE FROM assignee_history WHERE debtor_id = ?").run(d.id);
+              upsert.run(d.id, FROM, base);
+              upsert.run(d.id, TO, today);
+              restored++;
+            }
+          }
+        }
+        const row = db.prepare("SELECT value FROM kv_store WHERE key = 'app_config'").get();
+        if (row) {
+          const cfg = JSON.parse(row.value);
+          if (Array.isArray(cfg.assignees) && !cfg.assignees.includes(TO)) {
+            cfg.assignees.push(TO);
+            putKv(db, "app_config", cfg);
+          }
+        }
       })();
-      return `${d.id} ${d.name}: 담당자 덕진 → 현진 (이력 교체)`;
+      return `덕진 → 현진 이관 ${moved}건, 과거 이력 복원 ${restored}건 (담당자 목록에 현진 확인)`;
     },
   },
 ];
