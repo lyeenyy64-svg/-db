@@ -175,6 +175,8 @@ try { db.exec("ALTER TABLE installment_schedules ADD COLUMN rolled_over_from TEX
     ["statute_extension_date",      "TEXT"],
     // 소멸시효 연장 사유근거(자유 텍스트) — 연장일 아래에 표시/수정
     ["statute_extension_reason",    "TEXT"],
+    // 담당자가 바뀐 경우 직전 담당자 — 상세 화면 헤더에 "덕진 → 현진 변경"으로 표시
+    ["prev_assignee",               "TEXT"],
   ]) {
     if (!debtorCols.includes(col)) {
       db.exec(`ALTER TABLE debtors ADD COLUMN ${col} ${type}`);
@@ -1277,6 +1279,7 @@ app.get("/api/debtors", (req, res) => {
            credit_queried_date AS creditQueriedDate,
            cb_match_excluded AS cbMatchExcluded,
            resident_match_excluded AS residentMatchExcluded,
+           (SELECT prev_assignee FROM debtors WHERE id = vd.id) AS prevAssignee,
            sales_rep AS salesRep,
            key_notes AS keyNotes,
            principal_balance AS principalBalance, adjustment, collected_amount AS collectedAmount,
@@ -2819,8 +2822,8 @@ app.patch("/api/debtors/bulk", (req, res) => {
       : localDate();
 
     const getOld = db.prepare("SELECT id, name, assignee, collection_status AS collectionStatus FROM debtors WHERE id = ?");
-    const updBoth = db.prepare("UPDATE debtors SET assignee = ?, collection_status = ?, updated_at = datetime('now','localtime') WHERE id = ?");
-    const updAssignee = db.prepare("UPDATE debtors SET assignee = ?, updated_at = datetime('now','localtime') WHERE id = ?");
+    const updBoth = db.prepare("UPDATE debtors SET prev_assignee = assignee, assignee = ?, collection_status = ?, updated_at = datetime('now','localtime') WHERE id = ?");
+    const updAssignee = db.prepare("UPDATE debtors SET prev_assignee = assignee, assignee = ?, updated_at = datetime('now','localtime') WHERE id = ?");
     const updStatus = db.prepare("UPDATE debtors SET collection_status = ?, updated_at = datetime('now','localtime') WHERE id = ?");
     const insHist = db.prepare(`
       INSERT INTO assignee_history (debtor_id, assignee, effective_date) VALUES (?, ?, ?)
@@ -2967,6 +2970,7 @@ function applyDebtorFieldPatch(id, body, userName, statsPath) {
       INSERT INTO assignee_history (debtor_id, assignee, effective_date) VALUES (?, ?, ?)
       ON CONFLICT(debtor_id, effective_date) DO UPDATE SET assignee = excluded.assignee
     `).run(id, coercedVals.assignee, effDate);
+    db.prepare("UPDATE debtors SET prev_assignee = ? WHERE id = ?").run(oldRow.assignee ?? null, id);
   }
 
   // 변경 항목을 debtor_edit_log에 기록 (필드별 상세 이력 — "최근 수정 내역" 화면용)

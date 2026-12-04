@@ -145,6 +145,25 @@ const MIGRATIONS = [
       return `새한신용정보 ${targets.length}건 수수료 25% 기록`;
     },
   },
+  {
+    // 심훈(장기채권) 담당자 덕진 → 현진. 과거 입금 실적도 현진으로 귀속되도록 이력을 현진 1건으로 교체하고,
+    // 상세 화면에 "덕진 → 현진 변경"으로 보이도록 prev_assignee 를 남긴다.
+    id: "2026-12-04-simhun-assignee-to-hyunjin",
+    run(db) {
+      const rows = db.prepare("SELECT id, name, assignee, date(created_at) AS cd FROM debtors WHERE name = ? AND category = ? AND assignee = ?").all("심훈", "장기채권", "덕진");
+      if (rows.length !== 1) throw new Error(`심훈(장기채권/덕진) 대상이 ${rows.length}명 — 1명이어야 합니다`);
+      const d = rows[0];
+      if (!db.prepare("PRAGMA table_info(debtors)").all().some(c => c.name === "prev_assignee")) db.exec("ALTER TABLE debtors ADD COLUMN prev_assignee TEXT");
+      db.transaction(() => {
+        db.prepare("UPDATE debtors SET prev_assignee = ?, assignee = ?, updated_at = datetime('now','localtime') WHERE id = ?").run("덕진", "현진", d.id);
+        db.prepare("DELETE FROM assignee_history WHERE debtor_id = ?").run(d.id);
+        db.prepare("INSERT INTO assignee_history (debtor_id, assignee, effective_date) VALUES (?, ?, ?)").run(d.id, "현진", d.cd || "2024-01-01");
+        db.prepare("INSERT INTO debtor_edit_log (debtor_id, debtor_name, changed_by, field_name, field_label, old_value, new_value) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .run(d.id, d.name, "시스템", "assignee", "담당자", "덕진", "현진");
+      })();
+      return `${d.id} ${d.name}: 담당자 덕진 → 현진 (이력 교체)`;
+    },
+  },
 ];
 
 (async () => {
