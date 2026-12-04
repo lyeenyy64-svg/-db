@@ -150,7 +150,7 @@ const DEFAULT_CONFIG = {
   ],
   categories: ["장기채권", "추심의뢰", "회생/파산", "협의/소송", "분할상환", "캐쉬상환", "완료", "대손채권"],
   collStatuses: ["추심진행", "추심보류", "완료", "대손채권"],
-  assignees: ["준원", "덕진", "재선", "현진"],
+  assignees: ["준원", "덕진", "재선", "현진", "혜원"],
   debtCauses: ["본사", "웰컴", "어뷰징", "물품대금"],
   hubNames: [
     "광진본점허브", "충남천안원콜성두7지점", "강서마곡허브", "동대문허브",
@@ -3858,7 +3858,7 @@ function MainApp({ authUser, onLogout }) {
         const rawCfg = localStorage.getItem("app_config");
         if (rawCfg) {
           const merged = { ...DEFAULT_CONFIG, ...JSON.parse(rawCfg) };
-          if (Array.isArray(merged.assignees) && !merged.assignees.includes("현진")) merged.assignees = [...merged.assignees, "현진"];   // 배현진 담당자 항상 포함
+          if (Array.isArray(merged.assignees)) for (const n of ["현진", "혜원"]) if (!merged.assignees.includes(n)) merged.assignees = [...merged.assignees, n];   // 배현진·조혜원 담당자 항상 포함
           const json = JSON.stringify(merged);
           configSyncRef.current.last = json;
           setConfig(prev => (JSON.stringify(prev) === json ? prev : merged));

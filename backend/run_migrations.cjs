@@ -241,6 +241,38 @@ const MIGRATIONS = [
       return `지정 대상 ${seen.size}/${KEEP.size}명 확인 (신규 이관 ${moved}, 이미 현진 ${already}), 덕진으로 원복 ${reverted}건`;
     },
   },
+  {
+    // 지정한 11명만 덕진 → 혜원(조혜원)으로 이관. 오늘부터 혜원 몫, 과거 입금 실적은 덕진 유지, 상세 화면에 "덕진 → 혜원 변경 · 날짜" 표시.
+    // 대상은 개인정보를 코드에 남기지 않으려고 이름|브랜드|분류의 해시로 식별한다("김재원 A"는 공백 유무 두 표기 모두 허용).
+    id: "2026-12-04-duckjin-to-hyewon-11",
+    run(db) {
+      const FROM = "덕진", TO = "혜원";
+      const KEEP = new Set(["a487571d06e11858","b494a86ade0ccfa5","a3265d595fe3d0ca","9c660c97afec63f2","3cc5ff28f7b5d3c2","89289ebe07910786","7cd709c4b36f51e9","99c7153eea3a0c80","43fac4beb11ceafe","f77f1807b18a9c90","f87ec1817c25466c","9ce93fcc44300bcd"]);
+      const hashOf = (d) => crypto.createHash("sha256").update([d.name, d.brand, d.category].join("|")).digest("hex").slice(0, 16);
+      if (!db.prepare("PRAGMA table_info(debtors)").all().some(c => c.name === "prev_assignee")) db.exec("ALTER TABLE debtors ADD COLUMN prev_assignee TEXT");
+      const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const rows = db.prepare("SELECT id, name, brand_code AS brand, category, assignee, date(created_at) AS cd FROM debtors WHERE assignee = ?").all(FROM);
+      const upsert = db.prepare("INSERT INTO assignee_history (debtor_id, assignee, effective_date) VALUES (?, ?, ?) ON CONFLICT(debtor_id, effective_date) DO UPDATE SET assignee = excluded.assignee");
+      const log = db.prepare("INSERT INTO debtor_edit_log (debtor_id, debtor_name, changed_by, field_name, field_label, old_value, new_value) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      let moved = 0;
+      db.transaction(() => {
+        for (const d of rows) {
+          if (!KEEP.has(hashOf(d))) continue;
+          if (!db.prepare("SELECT 1 FROM assignee_history WHERE debtor_id = ?").get(d.id)) upsert.run(d.id, FROM, d.cd && d.cd < today ? d.cd : "2024-01-01");
+          db.prepare("UPDATE debtors SET prev_assignee = ?, assignee = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(FROM, TO, d.id);
+          upsert.run(d.id, TO, today);
+          log.run(d.id, d.name, "시스템", "assignee", "담당자", FROM, TO);
+          moved++;
+        }
+        const row = db.prepare("SELECT value FROM kv_store WHERE key = 'app_config'").get();
+        if (row) {
+          const cfg = JSON.parse(row.value);
+          if (Array.isArray(cfg.assignees) && !cfg.assignees.includes(TO)) { cfg.assignees.push(TO); putKv(db, "app_config", cfg); }
+        }
+      })();
+      return `덕진 → 혜원 이관 ${moved}건 (지정 11명 기준, 공백 표기 변형 포함 최대 12개 해시)`;
+    },
+  },
 ];
 
 (async () => {
