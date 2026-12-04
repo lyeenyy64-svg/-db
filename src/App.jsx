@@ -3471,6 +3471,38 @@ function computeAssigneeStatsForMonth(payments, assignees, assigneeTargets, year
   return rows;
 }
 
+// 담당자별 실적 표 하단 합계 행 — 항목별 합산, 비율은 합계 기준으로 재계산
+function sumAssigneeStats(rows) {
+  const t = rows.reduce((s, a) => ({
+    thisMonth: s.thisMonth + (a.thisMonth || 0), thisYear: s.thisYear + (a.thisYear || 0), lastMonth: s.lastMonth + (a.lastMonth || 0),
+    target: s.target + (a.target || 0), annualTarget: s.annualTarget + (a.annualTarget || 0),
+  }), { thisMonth: 0, thisYear: 0, lastMonth: 0, target: 0, annualTarget: 0 });
+  t.momRate = t.lastMonth > 0 ? ((t.thisMonth - t.lastMonth) / t.lastMonth) * 100 : (t.thisMonth > 0 ? 100 : 0);
+  t.achieveRate = t.target > 0 ? (t.thisMonth / t.target) * 100 : null;
+  t.annualAchieveRate = t.annualTarget > 0 ? (t.thisYear / t.annualTarget) * 100 : null;
+  return t;
+}
+
+function AssigneeTotalRow({ rows }) {
+  const t = sumAssigneeStats(rows);
+  const c = { padding: "10px", textAlign: "center", fontWeight: 700, whiteSpace: "nowrap", background: "var(--bg2)" };
+  const pct = v => v == null ? "-" : `${v.toFixed(1)}%`;
+  return (
+    <tr style={{ borderTop: "2px solid var(--brd)" }}>
+      <td style={c}></td>
+      <td style={{ ...c, textAlign: "left" }}>합계</td>
+      <td className="mono" style={{ ...c, color: "var(--acc)" }}>{fmt(t.thisMonth)}</td>
+      <td className="mono" style={c}>{fmt(t.thisYear)}</td>
+      <td className="mono" style={{ ...c, color: "var(--tm)" }}>{fmt(t.lastMonth)}</td>
+      <td className="mono" style={{ ...c, color: t.momRate > 0 ? "#10b981" : t.momRate < 0 ? "#ef4444" : "var(--tm)" }}>{t.momRate > 0 ? "▲" : t.momRate < 0 ? "▼" : "–"} {Math.abs(t.momRate).toFixed(1)}%</td>
+      <td className="mono" style={c}>{t.target ? t.target.toLocaleString("ko-KR") : "-"}</td>
+      <td className="mono" style={c}>{t.annualTarget ? t.annualTarget.toLocaleString("ko-KR") : "-"}</td>
+      <td className="mono" style={c}>{pct(t.achieveRate)}</td>
+      <td className="mono" style={c}>{pct(t.annualAchieveRate)}</td>
+    </tr>
+  );
+}
+
 // 인증 껍데기 — 서버 세션을 확인하고 로그인/2단계 인증/비밀번호 변경을 거친 뒤에만 MainApp을 띄운다.
 // (로그인 전에는 데이터 요청이 전혀 나가지 않는다.)
 export default function App() {
@@ -5862,6 +5894,7 @@ function MainApp({ authUser, onLogout }) {
                       </td>
                     </tr>
                   ))}
+                  <AssigneeTotalRow rows={assigneeStats} />
                 </tbody>
               </table>
             </div>
@@ -5942,6 +5975,7 @@ function MainApp({ authUser, onLogout }) {
                         <td className="mono" style={{ padding: "10px", textAlign: "center", fontWeight: 700, color: a.annualAchieveRate == null ? "var(--tm)" : a.annualAchieveRate >= 100 ? "#10b981" : "var(--tp)", whiteSpace: "nowrap" }}>{a.annualAchieveRate == null ? "-" : `${a.annualAchieveRate.toFixed(1)}%`}</td>
                       </tr>
                     ))}
+                    <AssigneeTotalRow rows={monthStats} />
                   </tbody>
                 </table>
               </div>
