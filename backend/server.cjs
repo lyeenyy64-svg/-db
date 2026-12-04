@@ -1280,6 +1280,7 @@ app.get("/api/debtors", (req, res) => {
            cb_match_excluded AS cbMatchExcluded,
            resident_match_excluded AS residentMatchExcluded,
            (SELECT prev_assignee FROM debtors WHERE id = vd.id) AS prevAssignee,
+           (SELECT ah.effective_date FROM assignee_history ah WHERE ah.debtor_id = vd.id ORDER BY ah.effective_date DESC, ah.id DESC LIMIT 1) AS assigneeChangedAt,
            sales_rep AS salesRep,
            key_notes AS keyNotes,
            principal_balance AS principalBalance, adjustment, collected_amount AS collectedAmount,

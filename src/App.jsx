@@ -150,7 +150,7 @@ const DEFAULT_CONFIG = {
   ],
   categories: ["장기채권", "추심의뢰", "회생/파산", "협의/소송", "분할상환", "캐쉬상환", "완료", "대손채권"],
   collStatuses: ["추심진행", "추심보류", "완료", "대손채권"],
-  assignees: ["준원", "덕진", "재선"],
+  assignees: ["준원", "덕진", "재선", "현진"],
   debtCauses: ["본사", "웰컴", "어뷰징", "물품대금"],
   hubNames: [
     "광진본점허브", "충남천안원콜성두7지점", "강서마곡허브", "동대문허브",
@@ -3858,6 +3858,7 @@ function MainApp({ authUser, onLogout }) {
         const rawCfg = localStorage.getItem("app_config");
         if (rawCfg) {
           const merged = { ...DEFAULT_CONFIG, ...JSON.parse(rawCfg) };
+          if (Array.isArray(merged.assignees) && !merged.assignees.includes("현진")) merged.assignees = [...merged.assignees, "현진"];   // 배현진 담당자 항상 포함
           const json = JSON.stringify(merged);
           configSyncRef.current.last = json;
           setConfig(prev => (JSON.stringify(prev) === json ? prev : merged));
@@ -7071,7 +7072,7 @@ function MainApp({ authUser, onLogout }) {
               })()}
             </div>
             <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}><span style={{ fontSize: 18, fontWeight: 700 }}>{d.name}</span><Badge status={d.category} /><Badge status={d.assignee} />{d.prevAssignee && d.prevAssignee !== d.assignee && <span style={{ fontSize: 11, color: "var(--tm)" }}>({d.prevAssignee} → {d.assignee} 변경)</span>}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}><span style={{ fontSize: 18, fontWeight: 700 }}>{d.name}</span><Badge status={d.category} /><Badge status={d.assignee} />{d.prevAssignee && d.prevAssignee !== d.assignee && <span style={{ fontSize: 11, color: "var(--tm)" }}>({d.prevAssignee} → {d.assignee} 변경{d.assigneeChangedAt ? ` · ${d.assigneeChangedAt}` : ""})</span>}</div>
               {d.execTitle && <div style={{ display: "flex", gap: 14, fontSize: 12, color: "var(--ts)", flexWrap: "wrap" }}>{d.execTitleUrl ? <a href={d.execTitleUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--ok)", fontWeight: 600, textDecoration: "none" }} title={d.execTitleType || "집행권원"}>집행권원 O ↗</a> : <span style={{ color: "var(--ok)", fontWeight: 600 }}>집행권원 O{d.execTitleType ? ` (${d.execTitleType})` : ""}</span>}</div>}
             </div>
           </div>
