@@ -38,6 +38,7 @@ const matcher = require("./matcher.cjs");
 const slackParser = require("./slackParser.cjs");
 const slackBot = require("./slackBot.cjs");
 const fileScanner = require("./fileScanner.cjs");
+const { parseActivityLogLayout } = require("./activity_log_parser.cjs");
 const multer = require("multer");
 const { generateHwpx, buildPreviewHtml } = require("./documentGenerator.cjs");
 const { scanHistoryPromises } = require("./historyPromiseScan.cjs");
@@ -5902,8 +5903,14 @@ app.post("/api/ai/extract-pdf-text", express.raw({ type: "application/pdf", limi
     try {
       const ocrResult = await ocrPdfForDocument(tmpPath, "high");
       if (ocrResult.ok && ocrResult.text && ocrResult.text.trim()) {
+        // 활동기록 등록(?activity=1): 활동일지 표는 OCR 텍스트가 열 단위로 뒤섞이므로 단어 좌표로 행을 복원한다
+        let activityText = "";
+        if (req.query.activity) {
+          try { activityText = parseActivityLogLayout(ocrResult.layout); } catch (e) { console.error("활동일지 표 복원 실패:", e.message); }
+        }
         return res.json({
-          text: ocrResult.text,
+          text: activityText || ocrResult.text,
+          activityParsed: !!activityText,
           pages: ocrResult.pages || data.numpages || 0,
           ocr: true,
           warning: ocrResult.truncated ? `문서가 길어 앞 ${ocrResult.pages}페이지만 OCR로 인식했습니다.` : undefined,

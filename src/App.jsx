@@ -11160,7 +11160,7 @@ function MainApp({ authUser, onLogout }) {
         const row = { key: `${f.name}_${rows.length}`, fileName: f.name, name: base, candIds: cands.map(o => o.id), orderId: cands.length === 1 ? cands[0].id : "", text: "", err: "" };
         try {
           if (/\.pdf$/i.test(f.name)) {
-            const res = await fetch("/api/ai/extract-pdf-text", { method: "POST", headers: { "Content-Type": "application/pdf" }, body: f });
+            const res = await fetch("/api/ai/extract-pdf-text?activity=1", { method: "POST", headers: { "Content-Type": "application/pdf" }, body: f });
             const d2 = await res.json();
             if (d2.error) row.err = d2.error;
             else if (!d2.text) row.err = d2.warning || "텍스트를 추출할 수 없습니다";
