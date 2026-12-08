@@ -1184,13 +1184,16 @@ app.get("/api/events", (req, res) => {
 });
 
 // ─── 헬스체크 ─────────────────────────────────────
+// 서버 프로세스가 시작될 때의 git 커밋 — 배포가 실제로 반영됐는지 /api/health로 확인하는 용도
+let RUNNING_COMMIT = "unknown";
+try { RUNNING_COMMIT = require("child_process").execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: __dirname, windowsHide: true, timeout: 5000 }).toString().trim(); } catch (e) { RUNNING_COMMIT = "git 실행 실패"; }
 app.get("/api/health", (req, res) => {
   const counts = {
     debtors: db.prepare("SELECT COUNT(*) AS c FROM debtors").get().c,
     payments: db.prepare("SELECT COUNT(*) AS c FROM payments").get().c,
     pending: db.prepare("SELECT COUNT(*) AS c FROM pending_payments").get().c,
   };
-  res.json({ ok: true, db: path.basename(DB_PATH), counts });
+  res.json({ ok: true, db: path.basename(DB_PATH), counts, commit: RUNNING_COMMIT });
 });
 
 // ─── 입금 내역 조회 ──────────────────────────────
@@ -5918,7 +5921,7 @@ app.post("/api/ai/extract-pdf-text", express.raw({ type: "application/pdf", limi
       }
       return res.json({
         text: "", pages: data.numpages || 0,
-        warning: "텍스트를 추출할 수 없습니다 — OCR로도 인식하지 못했습니다" + (ocrResult.error ? ` (${ocrResult.error})` : ""),
+        warning: "텍스트를 추출할 수 없습니다 — OCR로도 인식하지 못했습니다" + (ocrResult.error ? ` (${ocrResult.error})` : "") + (ocrResult._stderr ? ` [${String(ocrResult._stderr).trim().split(/\r?\n/).slice(-2).join(" / ").slice(0, 200)}]` : ""),
       });
     } finally {
       try { fs.unlinkSync(tmpPath); } catch (e) {}
