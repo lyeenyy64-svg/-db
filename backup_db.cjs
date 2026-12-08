@@ -13,9 +13,25 @@ const fs = require("fs");
 const DB_PATH = path.join(__dirname, "db", "debtflow.db");
 const BACKUP_DIR = process.env.BACKUP_DIR || path.join(__dirname, "..", "DebtFlow_backups");
 const RETENTION_DAYS = 30;
+// 히스토리 첨부 캡처(서버 계정의 ~/.debtflow/hist_images) — 한 번 저장되면 바뀌지 않는 파일이라
+// 백업 폴더에 없는 것만 복사한다(증분). 원본에서 지워져도 백업본은 지우지 않는다.
+const HIST_IMG_SRC = path.join(require("os").homedir(), ".debtflow", "hist_images");
 
 if (!fs.existsSync(DB_PATH)) { console.error("DB 파일 없음: " + DB_PATH); process.exit(1); }
 if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
+
+try {
+  if (fs.existsSync(HIST_IMG_SRC)) {
+    const imgDest = path.join(BACKUP_DIR, "hist_images");
+    fs.mkdirSync(imgDest, { recursive: true });
+    let copied = 0;
+    for (const f of fs.readdirSync(HIST_IMG_SRC)) {
+      const to = path.join(imgDest, f);
+      if (!fs.existsSync(to)) { fs.copyFileSync(path.join(HIST_IMG_SRC, f), to); copied++; }
+    }
+    console.log(`첨부 이미지 백업: 신규 ${copied}건 (${imgDest})`);
+  }
+} catch (e) { console.error("첨부 이미지 백업 실패: " + e.message); } // DB 백업은 계속 진행
 
 const now = new Date();
 const stamp = now.getFullYear()
