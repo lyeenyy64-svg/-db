@@ -7497,7 +7497,7 @@ function MainApp({ authUser, onLogout }) {
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
                   {(histForm.images || []).map(id => (
                     <div key={id} style={{ position: "relative" }}>
-                      <img src={`/api/hist-images/${id}`} alt="첨부" onClick={() => window.open(`/api/hist-images/${id}`, "_blank")} style={{ height: 72, maxWidth: 140, objectFit: "cover", borderRadius: 6, border: "1px solid var(--brd)", cursor: "zoom-in", display: "block" }} />
+                      <img src={`/api/hist-images/${id}`} alt="첨부" onClick={() => window.open(`/api/hist-images/${id}`, "_blank")} style={{ maxHeight: 200, maxWidth: "100%", objectFit: "contain", borderRadius: 6, border: "1px solid var(--brd)", cursor: "zoom-in", display: "block" }} />
                       <button onClick={() => setHistForm(f => ({ ...f, images: f.images.filter(x => x !== id) }))} title="첨부 제거" style={{ position: "absolute", top: -6, right: -6, width: 18, height: 18, borderRadius: 9, background: "#ef4444", color: "#fff", border: "none", fontSize: 11, lineHeight: "18px", padding: 0, cursor: "pointer" }}>×</button>
                     </div>
                   ))}
@@ -7536,8 +7536,8 @@ function MainApp({ authUser, onLogout }) {
                       <td style={{ padding: "8px 16px", fontSize: 12, lineHeight: 1.6, color: "var(--tp)", whiteSpace: "pre-wrap", wordBreak: "break-all", borderRight: "1px solid var(--brd)" }}>
                         {h.content}
                         {(h.images || []).length > 0 && (
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: h.content ? 6 : 0 }}>
-                            {h.images.map(id => <img key={id} src={`/api/hist-images/${id}`} alt="첨부 이미지" loading="lazy" onClick={() => window.open(`/api/hist-images/${id}`, "_blank")} style={{ maxHeight: 120, maxWidth: 220, objectFit: "contain", borderRadius: 6, border: "1px solid var(--brd)", cursor: "zoom-in", background: "var(--bg)" }} />)}
+                          <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-start", marginTop: h.content ? 8 : 0 }}>
+                            {h.images.map(id => <img key={id} src={`/api/hist-images/${id}`} alt="첨부 이미지" loading="lazy" onClick={() => window.open(`/api/hist-images/${id}`, "_blank")} style={{ display: "block", maxWidth: "100%", height: "auto", borderRadius: 6, border: "1px solid var(--brd)", cursor: "zoom-in", background: "var(--bg)" }} />)}
                           </div>
                         )}
                       </td>
