@@ -291,6 +291,51 @@ const MIGRATIONS = [
       return `기준 이력 보정 ${fixed}건 (전체 ${rows.length}건 검사)`;
     },
   },
+  {
+    // 배포 시점에 덕진 담당으로 남아 있는 채무자 전부를 현진(배현진)·혜원(조혜원)에게 무작위로 균등 배분한다.
+    // 같은 사람(이름+브랜드)의 여러 채무 항목은 한 담당자에게 같이 가도록 묶어서 나누고, 인원이 적은 쪽에 먼저 채워 건수를 맞춘다.
+    // 오늘부터 새 담당자 몫이고 과거 입금 실적은 덕진 유지, 상세 화면에 "덕진 → 현진/혜원 변경 · 날짜" 표시. 이름 등 개인정보는 로그에 남기지 않는다.
+    id: "2026-12-08-duckjin-random-split-hyunjin-hyewon",
+    run(db) {
+      const FROM = "덕진", TARGETS = ["현진", "혜원"];
+      if (!db.prepare("PRAGMA table_info(debtors)").all().some(c => c.name === "prev_assignee")) db.exec("ALTER TABLE debtors ADD COLUMN prev_assignee TEXT");
+      const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const rows = db.prepare("SELECT id, name, brand_code AS brand, assignee, date(created_at) AS cd FROM debtors WHERE assignee = ?").all(FROM);
+      const upsert = db.prepare("INSERT INTO assignee_history (debtor_id, assignee, effective_date) VALUES (?, ?, ?) ON CONFLICT(debtor_id, effective_date) DO UPDATE SET assignee = excluded.assignee");
+      const log = db.prepare("INSERT INTO debtor_edit_log (debtor_id, debtor_name, changed_by, field_name, field_label, old_value, new_value) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      const groups = new Map();
+      for (const d of rows) {
+        const k = String(d.name || "").replace(/(.*?)/g, "").replace(/s+/g, "") + "|" + d.brand;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(d);
+      }
+      const list = [...groups.values()];
+      for (let i = list.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [list[i], list[j]] = [list[j], list[i]]; }
+      const count = { 현진: 0, 혜원: 0 };
+      db.transaction(() => {
+        for (const g of list) {
+          const to = count[TARGETS[0]] < count[TARGETS[1]] ? TARGETS[0] : count[TARGETS[0]] > count[TARGETS[1]] ? TARGETS[1] : TARGETS[crypto.randomInt(2)];
+          for (const d of g) {
+            if (!db.prepare("SELECT 1 FROM assignee_history WHERE debtor_id = ?").get(d.id)) upsert.run(d.id, FROM, d.cd && d.cd < today ? d.cd : "2024-01-01");
+            db.prepare("UPDATE debtors SET prev_assignee = ?, assignee = ?, updated_at = datetime('now','localtime') WHERE id = ?").run(FROM, to, d.id);
+            upsert.run(d.id, to, today);
+            log.run(d.id, d.name, "시스템", "assignee", "담당자", FROM, to);
+            count[to]++;
+          }
+        }
+        const row = db.prepare("SELECT value FROM kv_store WHERE key = 'app_config'").get();
+        if (row) {
+          const cfg = JSON.parse(row.value);
+          if (Array.isArray(cfg.assignees)) {
+            let ch = false;
+            for (const t of TARGETS) if (!cfg.assignees.includes(t)) { cfg.assignees.push(t); ch = true; }
+            if (ch) putKv(db, "app_config", cfg);
+          }
+        }
+      })();
+      return `덕진 ${rows.length}건(${list.length}명 묶음) → 현진 ${count.현진}건 / 혜원 ${count.혜원}건 무작위 배분`;
+    },
+  },
 ];
 
 (async () => {
