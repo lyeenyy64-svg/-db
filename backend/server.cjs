@@ -3226,7 +3226,8 @@ app.get("/api/hist-images/:id", (req, res) => {
   if (!fs.existsSync(file)) return res.status(404).json({ error: "파일 없음" });
   res.setHeader("Cache-Control", "private, max-age=3600");
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.sendFile(file);
+  // 저장 경로에 ".debtflow" 같은 점(.)으로 시작하는 폴더가 있어, 허용하지 않으면 send가 404(NotFoundError)를 낸다.
+  res.sendFile(id, { root: HIST_IMG_DIR, dotfiles: "allow" });
 });
 
 // ─── 활동사항 삭제 ────────────────────────────────
