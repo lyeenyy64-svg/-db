@@ -6762,10 +6762,10 @@ function MainApp({ authUser, onLogout }) {
           .map((h, i) => {
             if (mdeleted.has(i)) return null;
             const ed = medits[`e_${i}`];
-            return { key: `${m.id}_e_${i}`, kind: `e_${i}`, sourceId: m.id, sourceCode: m.hubCode, date: ed?.date ?? h.date, content: ed?.content ?? h.content, type: ed?.type ?? h.type, isExcel: true, origIdx: i };
+            return { key: `${m.id}_e_${i}`, kind: `e_${i}`, sourceId: m.id, sourceCode: m.hubCode, date: ed?.date ?? h.date, content: ed?.content ?? h.content, type: ed?.type ?? h.type, images: ed?.images || [], isExcel: true, origIdx: i };
           })
           .filter(Boolean);
-        const manual = getHistM(m.id).map(h => ({ key: `${m.id}_m_${h.id}`, kind: `m_${h.id}`, sourceId: m.id, sourceCode: m.hubCode, date: h.date, content: h.content, type: h.type, isManual: true, manualId: h.id, createdBy: h.createdBy }));
+        const manual = getHistM(m.id).map(h => ({ key: `${m.id}_m_${h.id}`, kind: `m_${h.id}`, sourceId: m.id, sourceCode: m.hubCode, date: h.date, content: h.content, type: h.type, images: h.images || [], isManual: true, manualId: h.id, createdBy: h.createdBy }));
         return [...excel, ...manual];
       });
       return rows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
@@ -6798,22 +6798,44 @@ function MainApp({ authUser, onLogout }) {
     const todayDot = localDateStr().replace(/-/g, ".");
     // 새 히스토리는 지금 열어본 항목(d)에 저장한다 — 어느 항목을 보고 있었든 통합 목록에는
     // 바로 합쳐져 보인다. 수정/삭제는 글이 실제로 저장된 항목(h.sourceId)을 그대로 따라간다.
-    const openAdd  = () => setHistForm({ mode: "add",  date: todayDot, content: "", type: config.activityTypes[0] || "" });
-    const openEdit = (h) => setHistForm({ mode: "edit", sourceId: h.sourceId, kind: h.kind, date: h.date, content: h.content, type: h.type || config.activityTypes[0] || "" });
+    const openAdd  = () => setHistForm({ mode: "add",  date: todayDot, content: "", type: config.activityTypes[0] || "", images: [] });
+    const openEdit = (h) => setHistForm({ mode: "edit", sourceId: h.sourceId, kind: h.kind, date: h.date, content: h.content, type: h.type || config.activityTypes[0] || "", images: h.images || [] });
+    // 캡처 화면 붙여넣기(Ctrl+V)/파일 선택으로 이미지를 올려 폼에 붙인다 — 올리는 즉시 서버에 저장하고 id만 보관.
+    const addHistImages = async (files) => {
+      const list = [...files].filter(f => ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(f.type));
+      if (!list.length) return false;
+      setHistForm(f => f && ({ ...f, uploading: (f.uploading || 0) + list.length }));
+      for (const f of list) {
+        try {
+          if (f.size > 10 * 1024 * 1024) throw new Error("10MB 이하만 가능합니다");
+          const r = await fetch("/api/hist-images", { method: "POST", headers: { "Content-Type": f.type }, body: f }).then(x => x.json());
+          if (!r.ok) throw new Error(r.error || "업로드 실패");
+          setHistForm(cur => cur && ({ ...cur, images: [...(cur.images || []), r.id] }));
+        } catch (e) { showToast(`이미지 업로드 실패: ${e.message}`); }
+        setHistForm(cur => cur && ({ ...cur, uploading: Math.max(0, (cur.uploading || 1) - 1) }));
+      }
+      return true;
+    };
+    const handleHistPaste = (e) => {
+      const files = [...(e.clipboardData?.items || [])].filter(it => it.kind === "file" && it.type.startsWith("image/")).map(it => it.getAsFile()).filter(Boolean);
+      if (files.length) { e.preventDefault(); addHistImages(files); }
+    };
     const handleHistSave = () => {
       const date = histDateFromInput(histForm.date);
       const content = histForm.content.trim();
       const type = histForm.type;
-      if (!date || !content) return;
+      const images = histForm.images || [];
+      if (!date || (!content && !images.length)) return;
+      if (histForm.uploading > 0) { showToast("이미지 업로드가 끝난 뒤 저장해주세요"); return; }
       if (histForm.mode === "add") {
-        saveHistM(d.id, [{ id: uid("HIST"), date, content, type, createdBy: currentUser?.name, createdAt: new Date().toISOString() }, ...getHistM(d.id)]);
+        saveHistM(d.id, [{ id: uid("HIST"), date, content, type, images, createdBy: currentUser?.name, createdAt: new Date().toISOString() }, ...getHistM(d.id)]);
       } else {
         const sid = histForm.sourceId;
         if (histForm.kind.startsWith("e_")) {
-          saveHistE(sid, { ...getHistE(sid), [histForm.kind]: { date, content, type } });
+          saveHistE(sid, { ...getHistE(sid), [histForm.kind]: { date, content, type, images } });
         } else {
           const mid = histForm.kind.replace("m_", "");
-          saveHistM(sid, getHistM(sid).map(h => h.id === mid ? { ...h, date, content, type } : h));
+          saveHistM(sid, getHistM(sid).map(h => h.id === mid ? { ...h, date, content, type, images } : h));
         }
       }
       setHistForm(null);
@@ -7467,10 +7489,26 @@ function MainApp({ authUser, onLogout }) {
                 value={histForm.content}
                 onChange={e => setHistForm(f => ({ ...f, content: e.target.value }))}
                 rows={4}
-                placeholder="추심 내용을 입력하세요..."
+                placeholder="추심 내용을 입력하세요... (캡처 화면은 Ctrl+V로 붙여넣기)"
+                onPaste={handleHistPaste}
                 style={{ width: "100%", padding: "8px 10px", borderRadius: 6, border: "1px solid var(--brd)", background: "var(--bg)", color: "var(--tp)", fontSize: 12, lineHeight: 1.7, resize: "vertical", boxSizing: "border-box" }}
               />
-              <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", marginTop: 8 }}>
+              {((histForm.images || []).length > 0 || histForm.uploading > 0) && (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                  {(histForm.images || []).map(id => (
+                    <div key={id} style={{ position: "relative" }}>
+                      <img src={`/api/hist-images/${id}`} alt="첨부" onClick={() => window.open(`/api/hist-images/${id}`, "_blank")} style={{ height: 72, maxWidth: 140, objectFit: "cover", borderRadius: 6, border: "1px solid var(--brd)", cursor: "zoom-in", display: "block" }} />
+                      <button onClick={() => setHistForm(f => ({ ...f, images: f.images.filter(x => x !== id) }))} title="첨부 제거" style={{ position: "absolute", top: -6, right: -6, width: 18, height: 18, borderRadius: 9, background: "#ef4444", color: "#fff", border: "none", fontSize: 11, lineHeight: "18px", padding: 0, cursor: "pointer" }}>×</button>
+                    </div>
+                  ))}
+                  {histForm.uploading > 0 && <span style={{ fontSize: 11, color: "var(--tm)", alignSelf: "center" }}>이미지 업로드 중...</span>}
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", marginTop: 8, alignItems: "center" }}>
+                <label style={{ marginRight: "auto", fontSize: 11, color: "var(--tm)", cursor: "pointer" }}>
+                  🖼 이미지 첨부
+                  <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple style={{ display: "none" }} onChange={e => { addHistImages(e.target.files); e.target.value = ""; }} />
+                </label>
                 <button onClick={() => setHistForm(null)} style={{ padding: "6px 14px", borderRadius: 7, background: "var(--bg2)", color: "var(--tp)", border: "1px solid var(--brd)", fontSize: 12, cursor: "pointer" }}>취소</button>
                 <button onClick={handleHistSave} style={{ padding: "6px 14px", borderRadius: 7, background: "var(--acc)", color: "#fff", border: "none", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>저장</button>
               </div>
@@ -7495,7 +7533,14 @@ function MainApp({ authUser, onLogout }) {
                         <div style={{ fontSize: 11, color: h.isManual ? "var(--ok)" : "var(--tm)", fontWeight: 600 }}>{h.isManual ? "수동" : "-"}</div>
                         <div style={{ fontSize: 11, color: "var(--tp)", marginTop: 2 }}>{h.createdBy || ""}</div>
                       </td>
-                      <td style={{ padding: "8px 16px", fontSize: 12, lineHeight: 1.6, color: "var(--tp)", whiteSpace: "pre-wrap", wordBreak: "break-all", borderRight: "1px solid var(--brd)" }}>{h.content}</td>
+                      <td style={{ padding: "8px 16px", fontSize: 12, lineHeight: 1.6, color: "var(--tp)", whiteSpace: "pre-wrap", wordBreak: "break-all", borderRight: "1px solid var(--brd)" }}>
+                        {h.content}
+                        {(h.images || []).length > 0 && (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: h.content ? 6 : 0 }}>
+                            {h.images.map(id => <img key={id} src={`/api/hist-images/${id}`} alt="첨부 이미지" loading="lazy" onClick={() => window.open(`/api/hist-images/${id}`, "_blank")} style={{ maxHeight: 120, maxWidth: 220, objectFit: "contain", borderRadius: 6, border: "1px solid var(--brd)", cursor: "zoom-in", background: "var(--bg)" }} />)}
+                          </div>
+                        )}
+                      </td>
                       {isGrouped && <td style={{ width: 80, padding: "8px 10px", borderRight: "1px solid var(--brd)", verticalAlign: "top" }}>
                         <span className="mono" style={{ fontSize: 10, padding: "1px 6px", borderRadius: 8, background: h.sourceId === d.id ? "#3b82f618" : "var(--bg2)", color: h.sourceId === d.id ? "#1d4ed8" : "var(--tm)" }}>{h.sourceCode || "-"}</span>
                       </td>}

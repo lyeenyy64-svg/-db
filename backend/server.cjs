@@ -3203,6 +3203,32 @@ app.post("/api/activities", (req, res) => {
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
+// ─── 히스토리 첨부 이미지(캡처 붙여넣기) ──────────────────────
+// 이미지는 앱 DB/저장소/OneDrive 밖(~/.debtflow/hist_images)에 파일로 두고, 히스토리 항목
+// (kv hist_m_*)에는 id만 남긴다. 캡처에 개인정보가 찍힐 수 있어 로그인 필수(/api 전역 인증)이고
+// 업·열람 모두 접속기록 미들웨어에 자동으로 남는다.
+const HIST_IMG_DIR = path.join(os.homedir(), ".debtflow", "hist_images");
+const HIST_IMG_EXT = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp" };
+app.post("/api/hist-images", express.raw({ type: Object.keys(HIST_IMG_EXT), limit: "10mb" }), (req, res) => {
+  try {
+    const ext = HIST_IMG_EXT[String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase()];
+    if (!ext || !Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ ok: false, error: "이미지(png/jpg/gif/webp, 10MB 이하)만 올릴 수 있습니다" });
+    fs.mkdirSync(HIST_IMG_DIR, { recursive: true });
+    const id = `${Date.now().toString(36)}${require("crypto").randomBytes(6).toString("hex")}`;
+    fs.writeFileSync(path.join(HIST_IMG_DIR, id + ext), req.body);
+    res.json({ ok: true, id: id + ext });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+app.get("/api/hist-images/:id", (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[a-z0-9]+\.(png|jpg|gif|webp)$/.test(id)) return res.status(400).json({ error: "잘못된 id" });
+  const file = path.join(HIST_IMG_DIR, id);
+  if (!fs.existsSync(file)) return res.status(404).json({ error: "파일 없음" });
+  res.setHeader("Cache-Control", "private, max-age=3600");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.sendFile(file);
+});
+
 // ─── 활동사항 삭제 ────────────────────────────────
 app.delete("/api/activities/:id", (req, res) => {
   try {
