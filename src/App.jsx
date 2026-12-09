@@ -1245,6 +1245,13 @@ const BrandBadge = ({ code, brands }) => {
 };
 
 // ─── Form Field Components ────────────────────────────────
+// 렌더 함수 안에서 정의하면 매 입력마다 리마운트되어 포커스를 잃으므로 반드시 모듈 최상위에 둔다
+const LI = ({ label, children }) => (
+  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+    <span style={{ fontSize: 11, color: "var(--tm)", fontWeight: 600 }}>{label}</span>
+    {children}
+  </div>
+);
 const Field = ({ label, children, span }) => (
   <div style={{ gridColumn: span ? `span ${span}` : undefined }}>
     <div style={{ fontSize: 11, color: "var(--tm)", marginBottom: 4, fontWeight: 500 }}>{label}</div>
@@ -11758,12 +11765,6 @@ function MainApp({ authUser, onLogout }) {
               const fS = { padding: "8px 10px", fontSize: 13, borderRadius: 8, border: "1px solid var(--brd)", background: "var(--bg)", color: "var(--tp)", width: "100%", boxSizing: "border-box" };
               const AF = addFields;
               const setAF = (k, v) => setAddFields(p => ({ ...p, [k]: v }));
-              const LI = ({ label, children }) => (
-                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span style={{ fontSize: 11, color: "var(--tm)", fontWeight: 600 }}>{label}</span>
-                  {children}
-                </div>
-              );
               const BRAND_OPTS = [
                 { code: "B", name: "바로고" }, { code: "D", name: "딜버" },
                 { code: "M", name: "모아라인/바다코리아" }, { code: "G", name: "그라이더" },
