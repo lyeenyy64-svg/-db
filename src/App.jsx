@@ -7613,18 +7613,17 @@ function MainApp({ authUser, onLogout }) {
                             <button onClick={() => { setInstMemoSchedId(s.id); setInstMemoText(""); }} style={{ padding: "2px 8px", borderRadius: 5, background: "var(--bg2)", color: "var(--tm)", border: "1px solid var(--brd)", fontSize: 11, cursor: "pointer" }}>메모</button>
                           </div>
                         )}
+                        {instMemoSchedId === s.id && (
+                          <div style={{ display: "flex", gap: 6, alignItems: "center", width: "100%", flexBasis: "100%" }}>
+                            <KoreanInput autoFocus value={instMemoText} onChange={e => setInstMemoText(e.target.value)} placeholder="통화 내용 기록 (예: 다음달 10일 입금 약속)" style={{ flex: 1, padding: "7px 10px", fontSize: 12, borderRadius: 6, border: "1px solid var(--brd)", background: "var(--bg)", color: "var(--tp)" }} onKeyDown={async e => { if (e.key === "Enter" && instMemoText.trim()) { await addInstallmentMemo(instMemoSchedId, instMemoText.trim()); setInstMemoSchedId(null); setInstMemoText(""); showToast("메모 저장됨"); } }} />
+                            <button onClick={async () => { if (instMemoText.trim()) { await addInstallmentMemo(instMemoSchedId, instMemoText.trim()); setInstMemoSchedId(null); setInstMemoText(""); showToast("메모 저장됨"); } }} style={{ padding: "7px 14px", borderRadius: 6, background: "var(--acc)", color: "#fff", fontSize: 12, fontWeight: 600, border: "none", cursor: "pointer" }}>저장</button>
+                            <button onClick={() => setInstMemoSchedId(null)} style={{ padding: "7px 10px", borderRadius: 6, background: "var(--bg2)", color: "var(--tm)", fontSize: 12, border: "1px solid var(--brd)", cursor: "pointer" }}>취소</button>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
                 </div>
-              </div>
-            )}
-            {/* 메모 입력 영역 */}
-            {instMemoSchedId && (
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <KoreanInput value={instMemoText} onChange={e => setInstMemoText(e.target.value)} placeholder="통화 내용 기록 (예: 다음달 10일 입금 약속)" style={{ flex: 1, padding: "7px 10px", fontSize: 12, borderRadius: 6, border: "1px solid var(--brd)", background: "var(--bg)", color: "var(--tp)" }} onKeyDown={async e => { if (e.key === "Enter" && instMemoText.trim()) { await addInstallmentMemo(instMemoSchedId, instMemoText.trim()); setInstMemoSchedId(null); setInstMemoText(""); showToast("메모 저장됨"); } }} />
-                <button onClick={async () => { if (instMemoText.trim()) { await addInstallmentMemo(instMemoSchedId, instMemoText.trim()); setInstMemoSchedId(null); setInstMemoText(""); showToast("메모 저장됨"); } }} style={{ padding: "7px 14px", borderRadius: 6, background: "var(--acc)", color: "#fff", fontSize: 12, fontWeight: 600, border: "none", cursor: "pointer" }}>저장</button>
-                <button onClick={() => setInstMemoSchedId(null)} style={{ padding: "7px 10px", borderRadius: 6, background: "var(--bg2)", color: "var(--tm)", fontSize: 12, border: "1px solid var(--brd)", cursor: "pointer" }}>취소</button>
               </div>
             )}
             {/* 히스토리 타임라인 */}
