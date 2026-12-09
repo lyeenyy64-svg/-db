@@ -7613,6 +7613,10 @@ function MainApp({ authUser, onLogout }) {
                             <button onClick={() => { setInstMemoSchedId(s.id); setInstMemoText(""); }} style={{ padding: "2px 8px", borderRadius: 5, background: "var(--bg2)", color: "var(--tm)", border: "1px solid var(--brd)", fontSize: 11, cursor: "pointer" }}>메모</button>
                           </div>
                         )}
+                        {instMemoSchedId !== s.id && (() => {
+                          const lm = debtorInstHistory.find(h => h.scheduleId === s.id && h.eventType === "메모" && h.memo);
+                          return lm ? <div title="납부 히스토리에도 기록됨" style={{ width: "100%", flexBasis: "100%", fontSize: 12, color: "#1d4ed8", background: "#3b82f610", borderRadius: 6, padding: "5px 9px", lineHeight: 1.5 }}>📝 {lm.memo} <span style={{ color: "var(--tm)", fontSize: 10 }}>{(lm.createdAt || "").slice(0, 16)}</span></div> : null;
+                        })()}
                         {instMemoSchedId === s.id && (
                           <div style={{ display: "flex", gap: 6, alignItems: "center", width: "100%", flexBasis: "100%" }}>
                             <KoreanInput autoFocus value={instMemoText} onChange={e => setInstMemoText(e.target.value)} placeholder="통화 내용 기록 (예: 다음달 10일 입금 약속)" style={{ flex: 1, padding: "7px 10px", fontSize: 12, borderRadius: 6, border: "1px solid var(--brd)", background: "var(--bg)", color: "var(--tp)" }} onKeyDown={async e => { if (e.key === "Enter" && instMemoText.trim()) { await addInstallmentMemo(instMemoSchedId, instMemoText.trim()); setInstMemoSchedId(null); setInstMemoText(""); showToast("메모 저장됨"); } }} />
