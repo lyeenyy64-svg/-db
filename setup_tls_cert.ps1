@@ -1,5 +1,5 @@
 # 서버 PC에서 1회 실행: HTTPS용 자체서명 인증서를 만든다 (임시 방편).
-# 사용법:  powershell -ExecutionPolicy Bypass -File setup_tls_cert.ps1 -HostName 10.10.70.65
+# 사용법:  powershell -ExecutionPolicy Bypass -File setup_tls_cert.ps1 -HostName 10.10.70.58
 #
 # ※ 자체서명 인증서는 접속하는 PC의 브라우저가 "신뢰할 수 없는 인증서"라고 경고한다.
 #   정식 운영에는 사내 인증기관(IT팀)이 발급한 인증서를 쓰고, 아래 둘 중 한 방식으로 연결한다.
