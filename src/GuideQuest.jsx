@@ -64,7 +64,8 @@ const hitPath = (rows, pred) => rows.some(r => pred(String(r.path || ""), r));
 function buildMissions(ctx) {
   const { data, today, isMine, getCaseEventDate, nav, awarded, userName } = ctx; // ctx.contactRows/contactTable: 내 담당 CONTACT 현황
   const debtors = data.debtors || [];
-  const debtorById = new Map(debtors.map(d => [d.id, d]));
+  const byStrId = new Map(debtors.map(d => [String(d.id), d]));
+  const debtorById = { get: id => (id == null ? undefined : byStrId.get(String(id))) }; // id가 숫자/문자로 달라도 찾는다
   const dayDiff = ev => Math.round((new Date(ev) - new Date(today)) / 86400000);
 
   // CONTACT 현황: 내 담당 중 컨택한 지 가장 오래된 채무자 10명
@@ -93,7 +94,11 @@ function buildMissions(ctx) {
         .map(s => ({
           id: String(s.id), title: s.debtorName || "-", sub: `${s.brand || ""} · 예정 ${Number(s.scheduledAmount || 0).toLocaleString()}원 · ${s.status || "미납"}`,
           debtorId: s.debtorId,
-          go: () => { const d = debtorById.get(s.debtorId); if (d) nav.debtor(d); },
+          go: () => {
+            // id로 못 찾으면 이름+브랜드로 한 번 더 찾고, 그래도 없으면 조용히 넘어가지 말고 알린다
+            const d = debtorById.get(s.debtorId) || debtors.find(x => x.name === s.debtorName && x.brand === s.brand);
+            if (d) nav.debtor(d); else alert(`'${s.debtorName || "-"}' 채무자 정보를 찾을 수 없습니다. 데이터 새로고침 후 다시 시도해 주세요.`);
+          },
         })),
       detect: (it, rows) => it.debtorId != null && hitPath(rows, p => p === `/api/kv/hist_m_${it.debtorId}`),
     },
