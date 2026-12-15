@@ -2982,6 +2982,14 @@ function applyDebtorFieldPatch(id, body, userName, statsPath) {
     db.prepare("UPDATE debtors SET prev_assignee = ? WHERE id = ?").run(oldRow.assignee ?? null, id);
   }
 
+  // 직접 입력 주소가 새로 저장되면 좌표를 바로 변환해둔다 — 지도 화면에서 "주소→좌표 변환"을
+  // 따로 누르지 않아도 채무자 위치에 표시되도록 (실패해도 저장에는 영향 없음, 버튼으로 재시도 가능)
+  if (changedJsKeys.includes('manualAddress') && String(coercedVals.manualAddress ?? '').trim() && !String(coercedVals.manualAddress).includes('*')
+      && String(oldRow.manualAddress ?? '') !== String(coercedVals.manualAddress ?? '')) {
+    geocodeDebtorById(id).then(r => { if (!r.ok) console.warn(`[지오코딩] 직접입력 주소 변환 실패 (id=${id}): ${r.error}`); })
+      .catch(e => console.warn(`[지오코딩] 직접입력 주소 변환 오류 (id=${id}): ${e.message}`));
+  }
+
   // 변경 항목을 debtor_edit_log에 기록 (필드별 상세 이력 — "최근 수정 내역" 화면용)
   const debtorName = changedJsKeys.includes('name') ? String(body.name || '') : String(oldRow.name || '');
   const insLog = db.prepare(
@@ -5432,6 +5440,26 @@ async function geocodeDebtorById(debtorId) {
     r = await fetch(`https://dapi.kakao.com/v2/local/search/keyword.json?query=${q}`, { headers });
     data = await r.json();
     if (r.ok && data.documents?.length) doc = data.documents[0];
+  }
+  // 3차~: 괄호(동명)·상세주소(동/호/층/호수)를 덜어낸 단순화 주소로 재시도 — 직접 입력 주소에는
+  // "101동 202호" 같은 상세주소가 붙는 경우가 많아 원문 그대로는 검색이 실패하기 쉽다.
+  if (!doc) {
+    const simplified = [];
+    const noParen = String(address).replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+    const noDetail = noParen.replace(/\s*(?:,|제?\s?[A-Za-z가-힣0-9-]+\s*동\s*)?\s*\d+\s*(?:동\s*)?\d*\s*(?:호|층|호실)\b.*$/, "").trim();
+    const noComma = noParen.split(",")[0].trim();
+    for (const cand of [noParen, noDetail, noComma]) {
+      if (cand && cand !== String(address) && !simplified.includes(cand)) simplified.push(cand);
+    }
+    for (const cand of simplified) {
+      const cq = encodeURIComponent(cand);
+      for (const kind of ["address", "keyword"]) {
+        r = await fetch(`https://dapi.kakao.com/v2/local/search/${kind}.json?query=${cq}`, { headers });
+        data = await r.json();
+        if (r.ok && data.documents?.length) { doc = data.documents[0]; break; }
+      }
+      if (doc) break;
+    }
   }
   if (!doc) return { ok: false, error: "주소를 좌표로 변환할 수 없습니다" };
 
