@@ -4,6 +4,7 @@ import { EXCEL_REHABS } from "./rehabData.js";
 import { LEGAL_CASES, MINSA_CASES, ASSET_DISCLOSURE_CASES } from "./legalData.js";
 import { COLLECTION_ORDERS } from "./collectionData.js";
 import GuideQuest from "./GuideQuest.jsx";
+import { GuideNudge } from "./GuideMinimi.jsx";
 import { addIntervals, generateInstallmentDates, computeInstallmentCount, buildScheduleAmounts, suggestEndDate } from "./lib/installmentCalc.js";
 
 // ─── Utilities ────────────────────────────────────────────
@@ -14547,6 +14548,7 @@ function MainApp({ authUser, onLogout }) {
           </div>
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
             <HeaderClock currentUser={currentUser} lastSaved={lastSaved} compact={isNarrow} />
+            {!guideOpen && <GuideNudge refreshKey={guideOpen} compact={isNarrow} onClick={() => setGuideOpen(true)} />}
             <button title="업무 길라잡이" aria-label="업무 길라잡이" onClick={() => setGuideOpen(o => !o)} style={{ width: 36, height: 36, borderRadius: 8, background: guideOpen ? "var(--acc)" : "var(--card)", color: guideOpen ? "#fff" : "var(--acc)", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid var(--brd)", cursor: "pointer" }}>
               <I name="compass" size={18} />
             </button>

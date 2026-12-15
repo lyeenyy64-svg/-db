@@ -62,6 +62,25 @@ module.exports = function setupGuide(app, db, extractUserName) {
     res.json({ ok: true, added: r.changes > 0 });
   });
 
+  // 올해(1/1~12/31) 누적 점수 + 전 영업일 진행 여부 — 신분(미니미) 등급과 표정에 쓴다.
+  //  - before: 오늘을 뺀 올해 누적 (클라이언트가 오늘 점수를 더해 실시간으로 보여준다)
+  //  - missedPrev: 직전 평일에 길라잡이 기록이 없고, 그 전에 한 번이라도 써 본 사람이면 true (처음 쓰는 사람에게 화내지 않게)
+  app.get("/api/guide/summary", (req, res) => {
+    const user = myName(req);
+    if (!user) return res.status(401).json({ error: "login required" });
+    const today = todayStr();
+    const year = today.slice(0, 4);
+    const before = db.prepare("SELECT COALESCE(SUM(points),0) AS s FROM guide_scores WHERE user_name=? AND substr(date,1,4)=? AND date<?")
+      .get(user, year, today).s;
+    const prev = new Date();
+    do { prev.setDate(prev.getDate() - 1); } while (prev.getDay() === 0 || prev.getDay() === 6);
+    const p = n => String(n).padStart(2, "0");
+    const prevDate = `${prev.getFullYear()}-${p(prev.getMonth() + 1)}-${p(prev.getDate())}`;
+    const prevHas = db.prepare("SELECT 1 FROM guide_scores WHERE user_name=? AND date=? AND points>0 LIMIT 1").get(user, prevDate);
+    const usedBefore = db.prepare("SELECT 1 FROM guide_scores WHERE user_name=? AND date<? LIMIT 1").get(user, prevDate);
+    res.json({ year, before, prevDate, missedPrev: !prevHas && !!usedBefore });
+  });
+
   // 일별/월별/연간 점수 (통계 화면용)
   app.get("/api/guide/stats", (req, res) => {
     const q = len => db.prepare(

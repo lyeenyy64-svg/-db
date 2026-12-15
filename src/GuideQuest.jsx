@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import GuideBreak from "./GuideBreak.jsx";
 import GuideLegalTip from "./GuideLegalTip.jsx";
+import { GuideMinimi, GuideFireworks, TIERS, tierIndexOf, nextTierInfo } from "./GuideMinimi.jsx";
 
 // ─── 업무 길라잡이 (데일리 미션) ───────────────────────────────────────────────
 // 담당자가 출근해서 뭘 할지 모를 때, 오늘 해야 할 일을 단계(미션)별로 순서대로 보여준다.
@@ -254,6 +255,9 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
   const boxRef = useRef(null);
   const contactSnapRef = useRef(null); // CONTACT 단계 목록 고정용
   const [pendingItems, setPendingItems] = useState(null); // 입금 미매칭 대기건 (null = 아직 못 불러옴), 열 때 한 번만 읽어 고정
+  const [summary, setSummary] = useState(null); // {before: 오늘 제외 올해 누적, missedPrev: 전 영업일 미진행}
+  const [fire, setFire] = useState(false);       // 오늘 미션을 막 끝냈을 때 전체화면 폭죽
+  const wasNotClear = useRef(false);
   const [pos, setPos] = useState(null); // null이면 기본(우하단), 드래그하면 {x,y}
 
   const startDrag = (e) => {
@@ -314,6 +318,14 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
     return () => { alive = false; };
   }, []);
 
+  // 올해 누적 점수(오늘 제외)와 전 영업일 진행 여부 — 한 번만 읽고, 오늘 점수는 실시간으로 더한다
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/guide/summary").then(r => r.ok ? r.json() : Promise.reject())
+      .then(s => { if (alive) setSummary(s); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
   // 열려 있는 동안 5초마다 입력 기록을 다시 확인 — 채무자 화면에서 히스토리를 쓰고 오면 자동으로 체크된다
   useEffect(() => {
     refresh();
@@ -370,6 +382,24 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
   const doneCount = active.filter(s => s.done).length;
   const current = active.find(s => !s.done);
   const allClear = loaded && active.length > 0 && !current;
+  const yearTotal = (summary?.before || 0) + total;
+  const tier = tierIndexOf(yearTotal);
+  const nextTier = nextTierInfo(yearTotal);
+  const mood = allClear ? "cheer" : (summary?.missedPrev && total === 0) ? "angry" : doneCount > 0 || total > 0 ? "happy" : "normal";
+  const speech = allClear ? "오늘도 수고했어요!"
+    : (summary?.missedPrev && total === 0) ? "어제 업무길라잡이를 안 하셨네요! 오늘은 꼭 해주세요"
+    : total === 0 ? "업무길라잡이를 진행해 주세요"
+    : "좋아요, 계속 진행해 볼까요?";
+  // 오늘 미션을 이 화면에서 끝낸 순간에만 폭죽 (이미 끝낸 뒤 다시 열었을 땐 터뜨리지 않는다)
+  const fireKey = `gqFireDone_${currentUser?.name || ""}_${today}`;
+  useEffect(() => {
+    if (!loaded || failed || active.length === 0) return;
+    if (!allClear) { wasNotClear.current = true; return; }
+    if (!wasNotClear.current) return;
+    wasNotClear.current = false;
+    try { if (localStorage.getItem(fireKey) === "1") return; localStorage.setItem(fireKey, "1"); } catch { /* 무시 */ }
+    setFire(true);
+  }, [loaded, failed, allClear, active.length, fireKey]);
   const finaleNote = USER_FINALE_NOTE[currentUser?.name];
   // 첫 단계를 끝낸 순간부터 휴식 카드를 보여준다 — [휴식 끝]을 누르면 오늘은 다시 안 뜬다 (브라우저별 기억)
   // 사람별로 지정한 시점(끝낸 단계 수)에 쉬는 시간/법률상식 카드를 끼워 넣는다 — 한 번 넘기면 오늘은 다시 안 뜬다
@@ -394,11 +424,19 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
   const dataReady = (data.debtors || []).length > 0 && pendingItems !== null; // 데이터 로딩 전에 [없음]을 눌러 잘못 통과하는 것을 막는다
 
   return (
+    <>
+    {fire && <GuideFireworks onEnd={() => setFire(false)} />}
     <div ref={boxRef} style={{ position: "fixed", ...(pos ? { left: pos.x, top: pos.y } : { right: 20, bottom: 20 }), width: 360, maxHeight: "78vh", zIndex: 1200, background: "var(--card)", border: "1px solid var(--brd)", borderRadius: 14, boxShadow: "0 12px 40px rgba(0,0,0,.22)", display: "flex", flexDirection: "column", overflow: "hidden", textAlign: "left" }}>
       <div onPointerDown={startDrag} title="드래그해서 이동" style={{ padding: "12px 14px", background: "var(--acc)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "move", userSelect: "none", touchAction: "none" }}>
-        <div>
-          <div style={{ fontSize: 14, fontWeight: 800 }}>업무 길라잡이</div>
-          <div style={{ fontSize: 11, opacity: 0.9 }}>오늘 미션 {doneCount}/{active.length} · 오늘 점수 <b>{total}</b>점</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <div style={{ width: 54, height: 54, borderRadius: 27, background: "rgba(255,255,255,.92)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <GuideMinimi tier={tier} mood={mood} size={50} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 800 }}>업무 길라잡이 · {TIERS[tier].name}</div>
+            <div style={{ fontSize: 11, opacity: 0.95 }}>오늘 <b>{total.toLocaleString()}</b>점 · {summary?.year || today.slice(0, 4)}년 누적 <b>{yearTotal.toLocaleString()}</b>점</div>
+            <div style={{ fontSize: 10, opacity: 0.85 }}>미션 {doneCount}/{active.length}{nextTier ? ` · ${nextTier.name}까지 ${nextTier.remain.toLocaleString()}점` : " · 최고 신분!"}</div>
+          </div>
         </div>
         <button onClick={onClose} aria-label="닫기" style={{ background: "none", color: "#fff", fontSize: 18, lineHeight: 1, cursor: "pointer", border: "none" }}>×</button>
       </div>
@@ -407,6 +445,11 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
       </div>
 
       <div style={{ padding: 14, overflow: "auto", flex: 1 }}>
+        {loaded && !failed && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", marginBottom: 10, borderRadius: 10, background: mood === "angry" ? "rgba(239,68,68,.1)" : "var(--hover)", fontSize: 12, fontWeight: 700, color: mood === "angry" ? "var(--err)" : "var(--tp)" }}>
+            <GuideMinimi tier={tier} mood={mood} size={34} /><span>{speech}</span>
+          </div>
+        )}
         {!tipDone && <GuideLegalTip today={today} onDone={endTip} />}
         {!loaded && <div style={{ fontSize: 12, color: "var(--tm)" }}>오늘 할 일을 불러오는 중…</div>}
         {loaded && failed && <div style={{ fontSize: 12, color: "var(--err)" }}>서버와 연결하지 못했습니다. 잠시 후 다시 시도합니다.</div>}
@@ -469,5 +512,6 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
         <div style={{ padding: "10px 14px", borderTop: "1px solid var(--brd)", background: "var(--hover)", fontSize: 12, fontWeight: 700, color: "var(--tp)" }}>📧 {finaleNote}</div>
       )}
     </div>
+    </>
   );
 }
