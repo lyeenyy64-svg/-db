@@ -8098,6 +8098,7 @@ function MainApp({ authUser, onLogout }) {
   const InstallmentsView = useStableComponent(() => {
     const now = new Date();
     const [stFilter, setStFilter] = useState("전체");
+    const [asgSel, setAsgSel] = useState("전체"); // 담당자 필터 ("전체" | 담당자명 | "__none__")
     const [importing, setImporting] = useState(false);
     const [editDateId, setEditDateId] = useState(null);
     const [editDateVal, setEditDateVal] = useState("");
@@ -8126,11 +8127,29 @@ function MainApp({ authUser, onLogout }) {
       }
     }, [installmentsFocusDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const thisMonthSchedsAll = useMemo(() => {
+    // 담당자 칩: 분할상환 일정/플랜에 실제로 등장하는 담당자에서 자동 생성 (담당자 추가·삭제 시 수동 작업 불필요)
+    const asgOf = (x) => (x && x.assignee ? x.assignee : "__none__");
+    const asgList = useMemo(() => {
+      const set = new Set();
+      (data.installmentSchedules || []).forEach(x => set.add(asgOf(x)));
+      (data.installmentPlans || []).forEach(x => set.add(asgOf(x)));
+      const order = config.assignees || [];
+      return [...set].sort((a, b) => {
+        if (a === "__none__") return 1; if (b === "__none__") return -1;
+        const ia = order.indexOf(a), ib = order.indexOf(b);
+        if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+        return a.localeCompare(b, "ko");
+      });
+    }, [data.installmentSchedules, data.installmentPlans, config.assignees]);
+    const asgEff = asgSel === "전체" || asgList.includes(asgSel) ? asgSel : "전체"; // 사라진 담당자가 선택돼 있으면 전체로
+    const asgMatch = (x) => asgEff === "전체" || asgOf(x) === asgEff;
+
+    const monthSchedsBase = useMemo(() => {
       return (data.installmentSchedules || []).filter(s =>
         (s.dueMonth === viewMonth || (s.dueDate && s.dueDate.startsWith(viewMonth))) && s.status !== "이월"
       );
     }, [data.installmentSchedules, viewMonth]);
+    const thisMonthSchedsAll = useMemo(() => monthSchedsBase.filter(asgMatch), [monthSchedsBase, asgEff]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // "이월" 통계/목록은 도착월(=이월되어 새로 생성된 일정 자신의 예정월) 기준으로 센다 —
     // 원본월 기준으로 셌더니 달력에 검게 표시되는(rolledOverFrom 있는) 도착 건들과 숫자가
@@ -8139,9 +8158,9 @@ function MainApp({ authUser, onLogout }) {
     // 것과 다른 숫자가 나온다.
     const thisMonthRolledOver = useMemo(() => {
       return (data.installmentSchedules || []).filter(s =>
-        (s.dueMonth === viewMonth || (s.dueDate && s.dueDate.startsWith(viewMonth))) && s.rolledOverFrom
+        (s.dueMonth === viewMonth || (s.dueDate && s.dueDate.startsWith(viewMonth))) && s.rolledOverFrom && asgMatch(s)
       );
-    }, [data.installmentSchedules, viewMonth]);
+    }, [data.installmentSchedules, viewMonth, asgEff]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const thisMonthScheds = useMemo(() => {
       if (stFilter === "전체") return thisMonthSchedsAll;
@@ -9018,6 +9037,23 @@ function MainApp({ authUser, onLogout }) {
           ))}
         </div>
 
+        {/* 담당자 필터 — 일정/플랜에 등장하는 담당자로 자동 생성 */}
+        {asgList.length > 0 && (
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ fontSize: 11, color: "var(--tm)", marginRight: 2 }}>담당자</span>
+            {["전체", ...asgList].map(a => {
+              const active = asgEff === a;
+              const cnt = a === "전체" ? monthSchedsBase.length : monthSchedsBase.filter(x => asgOf(x) === a).length;
+              const color = a === "전체" ? "#6366f1" : a === "__none__" ? "#6b7280" : ASSIGNEE_COLORS[Math.max(0, (config.assignees || []).indexOf(a)) % ASSIGNEE_COLORS.length];
+              return (
+                <button key={a} onClick={() => setAsgSel(a)} style={{ padding: "5px 12px", borderRadius: 16, fontSize: 12, fontWeight: 600, cursor: "pointer", border: `1.5px solid ${active ? color : "var(--brd)"}`, background: active ? color + "18" : "var(--card)", color: active ? color : "var(--ts)" }}>
+                  {a === "__none__" ? "미지정" : a}<span className="mono" style={{ marginLeft: 6, fontSize: 11, opacity: 0.75 }}>{cnt}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* ── 월간 달력 탭 ── */}
         {instTab === "이번달" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -9255,7 +9291,7 @@ function MainApp({ authUser, onLogout }) {
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {data.installmentPlans.length === 0 && <div style={{ padding: 40, textAlign: "center", color: "var(--tm)", background: "var(--card)", borderRadius: 12, border: "1px solid var(--brd)" }}>플랜 없음 — 월간 달력에서 <b>+ 플랜 추가</b> 버튼으로 시작하세요</div>}
-            {data.installmentPlans.filter(plan => !planSearch || (plan.debtorName || "").toLowerCase().includes(planSearch.toLowerCase())).map(plan => {
+            {data.installmentPlans.filter(plan => asgMatch(plan) && (!planSearch || (plan.debtorName || "").toLowerCase().includes(planSearch.toLowerCase()))).map(plan => {
               const d = data.debtors.find(x => x.id === plan.debtorId);
               const scheds = plan.schedules || [];
               const done = scheds.filter(s => s.status === "완납").length;
