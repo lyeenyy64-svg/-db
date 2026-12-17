@@ -8097,8 +8097,9 @@ function MainApp({ authUser, onLogout }) {
   // ─── Installments View ──────────────────────────────────
   const InstallmentsView = useStableComponent(() => {
     const now = new Date();
-    const [stFilter, setStFilter] = useState("전체");
-    const [asgSel, setAsgSel] = useState("전체"); // 담당자 필터 ("전체" | 담당자명 | "__none__")
+    const [stSel, setStSel] = useState([]); // 상태 필터(복수 선택, 빈 배열 = 전체)
+    const [asgSel, setAsgSel] = useState([]); // 담당자 필터(복수 선택, 빈 배열 = 전체, 미지정은 "__none__")
+    const toggleIn = (setter, v) => setter(prev => prev.includes(v) ? prev.filter(x => x !== v) : [...prev, v]);
     const [importing, setImporting] = useState(false);
     const [editDateId, setEditDateId] = useState(null);
     const [editDateVal, setEditDateVal] = useState("");
@@ -8141,15 +8142,16 @@ function MainApp({ authUser, onLogout }) {
         return a.localeCompare(b, "ko");
       });
     }, [data.installmentSchedules, data.installmentPlans, config.assignees]);
-    const asgEff = asgSel === "전체" || asgList.includes(asgSel) ? asgSel : "전체"; // 사라진 담당자가 선택돼 있으면 전체로
-    const asgMatch = (x) => asgEff === "전체" || asgOf(x) === asgEff;
+    const asgEff = useMemo(() => asgSel.filter(a => asgList.includes(a)), [asgSel, asgList]); // 사라진 담당자는 선택에서 자동 제외
+    const asgKey = asgEff.join("|");
+    const asgMatch = (x) => asgEff.length === 0 || asgEff.includes(asgOf(x));
 
     const monthSchedsBase = useMemo(() => {
       return (data.installmentSchedules || []).filter(s =>
         (s.dueMonth === viewMonth || (s.dueDate && s.dueDate.startsWith(viewMonth))) && s.status !== "이월"
       );
     }, [data.installmentSchedules, viewMonth]);
-    const thisMonthSchedsAll = useMemo(() => monthSchedsBase.filter(asgMatch), [monthSchedsBase, asgEff]); // eslint-disable-line react-hooks/exhaustive-deps
+    const thisMonthSchedsAll = useMemo(() => monthSchedsBase.filter(asgMatch), [monthSchedsBase, asgKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // "이월" 통계/목록은 도착월(=이월되어 새로 생성된 일정 자신의 예정월) 기준으로 센다 —
     // 원본월 기준으로 셌더니 달력에 검게 표시되는(rolledOverFrom 있는) 도착 건들과 숫자가
@@ -8160,13 +8162,17 @@ function MainApp({ authUser, onLogout }) {
       return (data.installmentSchedules || []).filter(s =>
         (s.dueMonth === viewMonth || (s.dueDate && s.dueDate.startsWith(viewMonth))) && s.rolledOverFrom && asgMatch(s)
       );
-    }, [data.installmentSchedules, viewMonth, asgEff]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [data.installmentSchedules, viewMonth, asgKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const thisMonthScheds = useMemo(() => {
-      if (stFilter === "전체") return thisMonthSchedsAll;
-      if (stFilter === "이월") return thisMonthRolledOver;
-      return thisMonthSchedsAll.filter(s => s.status === stFilter);
-    }, [thisMonthSchedsAll, thisMonthRolledOver, stFilter]);
+      if (stSel.length === 0) return thisMonthSchedsAll;
+      const seen = new Set();
+      const out = [];
+      const add = (s) => { if (!seen.has(s.id)) { seen.add(s.id); out.push(s); } };
+      thisMonthSchedsAll.filter(s => stSel.includes(s.status)).forEach(add);
+      if (stSel.includes("이월")) thisMonthRolledOver.forEach(add);
+      return out;
+    }, [thisMonthSchedsAll, thisMonthRolledOver, stSel]);
 
     const monthStats = useMemo(() => ({
       total: thisMonthSchedsAll.length,
@@ -9042,11 +9048,11 @@ function MainApp({ authUser, onLogout }) {
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ fontSize: 11, color: "var(--tm)", marginRight: 2 }}>담당자</span>
             {["전체", ...asgList].map(a => {
-              const active = asgEff === a;
+              const active = a === "전체" ? asgEff.length === 0 : asgEff.includes(a);
               const cnt = a === "전체" ? monthSchedsBase.length : monthSchedsBase.filter(x => asgOf(x) === a).length;
               const color = a === "전체" ? "#6366f1" : a === "__none__" ? "#6b7280" : ASSIGNEE_COLORS[Math.max(0, (config.assignees || []).indexOf(a)) % ASSIGNEE_COLORS.length];
               return (
-                <button key={a} onClick={() => setAsgSel(a)} style={{ padding: "5px 12px", borderRadius: 16, fontSize: 12, fontWeight: 600, cursor: "pointer", border: `1.5px solid ${active ? color : "var(--brd)"}`, background: active ? color + "18" : "var(--card)", color: active ? color : "var(--ts)" }}>
+                <button key={a} onClick={() => a === "전체" ? setAsgSel([]) : toggleIn(setAsgSel, a)} style={{ padding: "5px 12px", borderRadius: 16, fontSize: 12, fontWeight: 600, cursor: "pointer", border: `1.5px solid ${active ? color : "var(--brd)"}`, background: active ? color + "18" : "var(--card)", color: active ? color : "var(--ts)" }}>
                   {a === "__none__" ? "미지정" : a}<span className="mono" style={{ marginLeft: 6, fontSize: 11, opacity: 0.75 }}>{cnt}</span>
                 </button>
               );
@@ -9175,8 +9181,8 @@ function MainApp({ authUser, onLogout }) {
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {[{ l: "전체", v: monthStats.total, c: "var(--acc)" }, { l: "완납", v: monthStats.done, c: "#047857" }, { l: "일부납", v: monthStats.partial, c: "#c2410c" }, { l: "미납", v: monthStats.unpaid, c: "#b91c1c" }, { l: "예정", v: monthStats.scheduled, c: "#1d4ed8" }, { l: "지연", v: monthStats.overdue, c: "#b45309" }, { l: "이월", v: monthStats.rolledOver, c: "#a21caf" }].map(x => (
-                    <button key={x.l} onClick={() => setStFilter(x.l)}
-                      style={{ padding: "6px 14px", background: stFilter === x.l ? x.c + "18" : "var(--card)", borderRadius: 8, border: stFilter === x.l ? `1px solid ${x.c}60` : "1px solid var(--brd)", textAlign: "center", cursor: "pointer" }}>
+                    <button key={x.l} onClick={() => x.l === "전체" ? setStSel([]) : toggleIn(setStSel, x.l)}
+                      style={{ padding: "6px 14px", background: (x.l === "전체" ? stSel.length === 0 : stSel.includes(x.l)) ? x.c + "18" : "var(--card)", borderRadius: 8, border: (x.l === "전체" ? stSel.length === 0 : stSel.includes(x.l)) ? `1px solid ${x.c}60` : "1px solid var(--brd)", textAlign: "center", cursor: "pointer" }}>
                       <div className="mono" style={{ fontSize: 18, fontWeight: 700, color: x.c }}>{x.v}</div>
                       <div style={{ fontSize: 10, color: "var(--tm)" }}>{x.l}</div>
                     </button>
@@ -9184,7 +9190,7 @@ function MainApp({ authUser, onLogout }) {
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingRight: 2 }}>
                   {datedScheds.length === 0 && undatedScheds.length === 0 && (
-                    <div style={{ padding: 40, textAlign: "center", color: "var(--tm)", background: "var(--card)", borderRadius: 12, border: "1px solid var(--brd)", fontSize: 13 }}>{stFilter !== "전체" ? "해당 상태의 일정 없음" : "이번달 예정 없음"}</div>
+                    <div style={{ padding: 40, textAlign: "center", color: "var(--tm)", background: "var(--card)", borderRadius: 12, border: "1px solid var(--brd)", fontSize: 13 }}>{stSel.length > 0 || asgEff.length > 0 ? "선택한 조건에 맞는 일정 없음" : "이번달 예정 없음"}</div>
                   )}
                   {datedScheds.map(s => {
                     const isRolledOver = !!s.rolledOverFrom;
