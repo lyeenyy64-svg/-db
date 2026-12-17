@@ -9034,18 +9034,9 @@ function MainApp({ authUser, onLogout }) {
       );
     });
 
-    return (
-      <div className="anim" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {/* 탭 바 */}
-        <div style={{ display: "flex", gap: 2, background: "var(--card)", borderRadius: 10, padding: 4, border: "1px solid var(--brd)" }}>
-          {[{ k: "이번달", l: "월간 달력" }, { k: "플랜관리", l: "플랜 관리" }].map(t => (
-            <button key={t.k} onClick={() => setInstTab(t.k)} style={{ flex: 1, padding: "10px 0", borderRadius: 8, fontSize: 13, fontWeight: 600, background: instTab === t.k ? "var(--bg)" : "transparent", color: instTab === t.k ? "var(--tp)" : "var(--tm)", border: "none", cursor: "pointer" }}>{t.l}</button>
-          ))}
-        </div>
-
-        {/* 담당자 필터 — 일정/플랜에 등장하는 담당자로 자동 생성 */}
-        {asgList.length > 0 && (
-          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+    // 담당자 필터 칩 — 일정/플랜에 등장하는 담당자로 자동 생성 (플랜 추가 버튼 옆 / 플랜 관리 탭 검색줄에 표시)
+    const asgChips = asgList.length > 0 ? (
+<div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ fontSize: 11, color: "var(--tm)", marginRight: 2 }}>담당자</span>
             {["전체", ...asgList].map(a => {
               const active = a === "전체" ? asgEff.length === 0 : asgEff.includes(a);
@@ -9058,7 +9049,16 @@ function MainApp({ authUser, onLogout }) {
               );
             })}
           </div>
-        )}
+    ) : null;
+
+    return (
+      <div className="anim" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {/* 탭 바 */}
+        <div style={{ display: "flex", gap: 2, background: "var(--card)", borderRadius: 10, padding: 4, border: "1px solid var(--brd)" }}>
+          {[{ k: "이번달", l: "월간 달력" }, { k: "플랜관리", l: "플랜 관리" }].map(t => (
+            <button key={t.k} onClick={() => setInstTab(t.k)} style={{ flex: 1, padding: "10px 0", borderRadius: 8, fontSize: 13, fontWeight: 600, background: instTab === t.k ? "var(--bg)" : "transparent", color: instTab === t.k ? "var(--tp)" : "var(--tm)", border: "none", cursor: "pointer" }}>{t.l}</button>
+          ))}
+        </div>
 
         {/* ── 월간 달력 탭 ── */}
         {instTab === "이번달" && (
@@ -9075,7 +9075,8 @@ function MainApp({ authUser, onLogout }) {
                 </div>
                 {viewMonth !== localDateStr(now).slice(0, 7) && <button onClick={() => setViewMonth(localDateStr(now).slice(0, 7))} style={{ padding: "3px 10px", borderRadius: 6, background: "var(--acc)", color: "#fff", fontSize: 11, fontWeight: 600, border: "none", cursor: "pointer" }}>오늘</button>}
               </div>
-              <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+              <div style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                {asgChips}
                 {canEdit && <button onClick={() => setModal({ type: "addInstallment" })} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 10px", borderRadius: 8, background: "var(--acc)", color: "#fff", fontSize: 12, fontWeight: 600, border: "none", cursor: "pointer" }}><I name="plus" size={13} />플랜 추가</button>}
                 {canEdit && <button onClick={async () => { const r = await (await fetch("/api/installments/auto-sync", { method: "POST" })).json(); showToast(`입금 동기화: ${r.updated}건 업데이트`); await reloadInstallments(); }} style={{ padding: "6px 10px", borderRadius: 8, background: "#10b98118", color: "#047857", border: "1px solid #10b98140", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>입금동기화</button>}
               </div>
@@ -9290,7 +9291,8 @@ function MainApp({ authUser, onLogout }) {
               {isAdmin && <button onClick={doImport} disabled={importing} style={{ display: "flex", alignItems: "center", gap: 4, padding: "7px 12px", borderRadius: 8, background: importing ? "var(--bg2)" : "#f59e0b18", color: importing ? "var(--tm)" : "#b45309", fontSize: 12, fontWeight: 600, border: "1px solid #f59e0b40", cursor: importing ? "not-allowed" : "pointer" }}><I name="upload" size={14} />{importing ? "이관중…" : "엑셀 이관"}</button>}
               <button onClick={() => exportInstallments(data.installmentPlans)} style={{ display: "flex", alignItems: "center", gap: 4, padding: "7px 12px", borderRadius: 8, background: "#10b98118", color: "#10b981", fontSize: 12, fontWeight: 600, border: "1px solid #10b98140", cursor: "pointer" }}><I name="arrowDown" size={14} />CSV</button>
             </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              {asgChips}
               <KoreanInput value={planSearch} onChange={e => setPlanSearch(e.target.value)} placeholder="채무자명 검색…" style={{ ...inp, padding: "6px 10px", fontSize: 12, border: "1px solid var(--brd)", borderRadius: 7, background: "var(--bg)", color: "var(--tp)", width: 180 }} />
               <span style={{ fontSize: 12, color: "var(--tm)", whiteSpace: "nowrap" }}>플랜 {data.installmentPlans.length}건</span>
             </div>
