@@ -3749,7 +3749,7 @@ function MainApp({ authUser, onLogout }) {
   const [instMonth, setInstMonth] = useState(() => today().slice(0, 7)); // 종합현황 분할상환 이행현황 조회월 (YYYY-MM)
   const [instModal, setInstModal] = useState(null); // {assignee(null=전체), key: 'paid'|'partial'|'overdue'|'upcoming'} | null
   const [regDrillModal, setRegDrillModal] = useState(null); // {year, month, brand(null=전체), type('new'|'add')} | null
-  const [guideOpen, setGuideOpen] = useState(false); // 업무 길라잡이(데일리 미션) 패널
+  const [guideOpen, setGuideOpen] = useState(true); // 업무 길라잡이(데일리 미션) 패널 — 로그인(앱 진입) 직후 자동으로 열린다
   const [statsGuideGran, setStatsGuideGran] = useState("daily");
   const [ccEventDrillOpen, setCcEventDrillOpen] = useState(false); // "민/형사 이벤트" 클릭 시 전체 목록 표시
   const [legalSearchInit, setLegalSearchInit] = useState(null);

@@ -427,12 +427,15 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
   const [tipDone, setTipDone] = useState(() => { try { return localStorage.getItem(tipKey) === "1"; } catch { return false; } });
   const endTip = () => { setTipDone(true); try { localStorage.setItem(tipKey, "1"); } catch { /* 무시 */ } };
   const dataReady = (data.debtors || []).length > 0 && pendingItems !== null; // 데이터 로딩 전에 [없음]을 눌러 잘못 통과하는 것을 막는다
+  // 오늘의 법률상식을 확인하기 전에는 화면 전체를 막고(다른 화면 이동·닫기 불가) 카드만 가운데에 띄운다
+  const locked = !tipDone;
 
   return (
     <>
     {fire && <GuideFireworks onEnd={() => setFire(false)} />}
-    <div ref={boxRef} style={{ position: "fixed", ...(pos ? { left: pos.x, top: pos.y } : { right: 20, bottom: 20 }), width: 360, maxHeight: "78vh", zIndex: 1200, background: "var(--card)", border: "1px solid var(--brd)", borderRadius: 14, boxShadow: "0 12px 40px rgba(0,0,0,.22)", display: "flex", flexDirection: "column", overflow: "hidden", textAlign: "left" }}>
-      <div onPointerDown={startDrag} title="드래그해서 이동" style={{ padding: "12px 14px", background: "var(--acc)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "move", userSelect: "none", touchAction: "none" }}>
+    {locked && <div style={{ position: "fixed", inset: 0, zIndex: 1199, background: "rgba(0,0,0,.55)" }} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} />}
+    <div ref={boxRef} style={{ position: "fixed", ...(locked ? { left: "50%", top: "50%", transform: "translate(-50%, -50%)" } : pos ? { left: pos.x, top: pos.y } : { right: 20, bottom: 20 }), width: 360, maxHeight: "78vh", zIndex: 1200, background: "var(--card)", border: "1px solid var(--brd)", borderRadius: 14, boxShadow: "0 12px 40px rgba(0,0,0,.22)", display: "flex", flexDirection: "column", overflow: "hidden", textAlign: "left" }}>
+      <div onPointerDown={locked ? undefined : startDrag} title={locked ? undefined : "드래그해서 이동"} style={{ padding: "12px 14px", background: "var(--acc)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: locked ? "default" : "move", userSelect: "none", touchAction: "none" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
           <div style={{ width: 54, height: 54, borderRadius: 27, background: "rgba(255,255,255,.92)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
             <GuideMinimi tier={tier} mood={mood} size={50} />
@@ -443,20 +446,21 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
             <div style={{ fontSize: 10, opacity: 0.85 }}>미션 {doneCount}/{active.length}{nextTier ? ` · ${nextTier.name}까지 ${nextTier.remain.toLocaleString()}점` : " · 최고 신분!"}</div>
           </div>
         </div>
-        <button onClick={onClose} aria-label="닫기" style={{ background: "none", color: "#fff", fontSize: 18, lineHeight: 1, cursor: "pointer", border: "none" }}>×</button>
+        {!locked && <button onClick={onClose} aria-label="닫기" style={{ background: "none", color: "#fff", fontSize: 18, lineHeight: 1, cursor: "pointer", border: "none" }}>×</button>}
       </div>
       <div style={{ height: 5, background: "var(--bg)" }}>
         <div style={{ height: "100%", width: `${active.length ? (doneCount / active.length) * 100 : 0}%`, background: "var(--ok)", transition: "width .4s" }} />
       </div>
 
       <div style={{ padding: 14, overflow: "auto", flex: 1 }}>
-        {loaded && !failed && (
+        {!locked && loaded && !failed && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", marginBottom: 10, borderRadius: 10, background: mood === "angry" ? "rgba(239,68,68,.1)" : "var(--hover)", fontSize: 12, fontWeight: 700, color: mood === "angry" ? "var(--err)" : "var(--tp)" }}>
             <GuideMinimi tier={tier} mood={mood} size={34} /><span>{speech}</span>
           </div>
         )}
-        {!tipDone && <GuideLegalTip today={today} onDone={endTip} />}
-        {!loaded && <div style={{ fontSize: 12, color: "var(--tm)" }}>오늘 할 일을 불러오는 중…</div>}
+        {locked && <GuideLegalTip today={today} onDone={endTip} />}
+        {locked && <div style={{ fontSize: 11, color: "var(--tm)", textAlign: "center" }}>법률상식을 확인해야 다른 화면으로 이동할 수 있습니다.</div>}
+        {!locked && !loaded && <div style={{ fontSize: 12, color: "var(--tm)" }}>오늘 할 일을 불러오는 중…</div>}
         {loaded && failed && <div style={{ fontSize: 12, color: "var(--err)" }}>서버와 연결하지 못했습니다. 잠시 후 다시 시도합니다.</div>}
         {loaded && !failed && active.length === 0 && (
           <div style={{ fontSize: 13, color: "var(--ts)", lineHeight: 1.6 }}>오늘 배정된 미션이 없습니다.<br />담당자 이름과 채무자 담당자 표기가 같은지 확인해 주세요.</div>
