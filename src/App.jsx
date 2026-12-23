@@ -526,6 +526,30 @@ const addInstallmentMemoToDebtorHistory = (debtorId, dueDate, amount, text, user
   const content = `[분할상환${context ? " " + context : ""}] ${text}`;
   saveHistM(debtorId, [{ id: uid("HIST"), date: todayDot, content, type: "분할상환", createdBy: userName || "관리자", sourceHistoryId, createdAt: new Date().toISOString() }, ...hist]);
 };
+// 형사고소 진행 히스토리(complaint_history)를 기록/수정하면 그 채무자의 "히스토리" 탭(hist_m_)에도
+// 같은 내용을 반영한다. sourceHistoryId("cmp-{진행내역id}")로 같은 항목을 찾아 수정은 갱신,
+// 삭제는 함께 제거한다.
+const syncComplaintHistToDebtorHistory = (debtorId, complaintHistId, charge, date, text, userName) => {
+  if (!debtorId || complaintHistId == null) return;
+  const srcId = `cmp-${complaintHistId}`;
+  const hist = getHistM(debtorId);
+  const dateDot = String(date || localDateStr()).replace(/-/g, ".");
+  const content = `[형사고소${charge ? " " + charge : ""}] ${text}`;
+  const idx = hist.findIndex(h => h.sourceHistoryId === srcId);
+  if (idx >= 0) {
+    const updated = [...hist];
+    updated[idx] = { ...updated[idx], date: dateDot, content };
+    saveHistM(debtorId, updated);
+  } else {
+    saveHistM(debtorId, [{ id: uid("HIST"), date: dateDot, content, type: "형사고소", createdBy: userName || "관리자", sourceHistoryId: srcId, createdAt: new Date().toISOString() }, ...hist]);
+  }
+};
+const removeComplaintHistFromDebtorHistory = (debtorId, complaintHistId) => {
+  if (!debtorId || complaintHistId == null) return;
+  const srcId = `cmp-${complaintHistId}`;
+  const hist = getHistM(debtorId);
+  if (hist.some(h => h.sourceHistoryId === srcId)) saveHistM(debtorId, hist.filter(h => h.sourceHistoryId !== srcId));
+};
 // 분할상환 메모 삭제 — 이력 로그 한 줄 + 현재 memo 값을 지우고, 그 메모가 자동으로 만들어둔
 // 채무자 "히스토리" 탭 항목도 sourceHistoryId로 찾아서 함께 지운다.
 const deleteInstallmentMemoEverywhere = async (schedId, historyId, debtorId) => {
@@ -9906,12 +9930,14 @@ function MainApp({ authUser, onLogout }) {
             body: JSON.stringify({ date, content, assignee }),
           }).then(r => r.json());
           setCmpHistory(prev => [{ id: r.id, complaint_id: selComplaint.id, date, content, assignee }, ...prev]);
+          syncComplaintHistToDebtorHistory(selComplaint.debtorId, r.id, selComplaint.charge, date, content, assignee || currentUser?.name);
         } else {
           await fetch(`/api/complaint-history/${id}`, {
             method: "PATCH", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ date, content, assignee }),
           });
           setCmpHistory(prev => prev.map(h => h.id === id ? { ...h, date, content, assignee } : h));
+          syncComplaintHistToDebtorHistory(selComplaint.debtorId, id, selComplaint.charge, date, content, assignee || currentUser?.name);
         }
         setCmpHistForm(null);
       } catch { showToast("저장 실패"); }
@@ -9922,6 +9948,7 @@ function MainApp({ authUser, onLogout }) {
       try {
         await fetch(`/api/complaint-history/${h.id}`, { method: "DELETE" });
         setCmpHistory(prev => prev.filter(x => x.id !== h.id));
+        removeComplaintHistFromDebtorHistory(selComplaint?.debtorId, h.id);
       } catch { showToast("삭제 실패"); }
     };
 
