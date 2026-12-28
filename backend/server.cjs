@@ -3664,6 +3664,8 @@ function voidKvItemLogs(path, itemId) {
 const kvSaveHandler = (req, res) => {
   const key = req.params.key;
   if (isInternalKey(key)) return res.status(403).json({ error: "internal key" });
+  // 업무길라잡이: 채무자 히스토리 저장(등록·수정·삭제 모두)을 "오늘 이 채무자를 손댔다"로 기록 — 삭제는 활동로그에 안 남아서 따로 적는다
+  { const hm = /^hist_m_(.+)$/.exec(key); if (hm) { try { const gu = extractUserName(req); if (gu && gu !== "알수없음") db.prepare("INSERT INTO guide_touch (user_name, date, debtor_id) VALUES (?, date('now','localtime'), ?)").run(gu, hm[1]); } catch {} } }
   // JSON이 아닌 Content-Type 등으로 본문이 비어 {}가 들어오면 기존 배열(To Do 등)이 통째로 날아간다
   {
     const cur = db.prepare("SELECT value FROM kv_store WHERE key = ?").get(key);

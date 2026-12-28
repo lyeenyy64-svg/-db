@@ -39,6 +39,13 @@ module.exports = function setupGuide(app, db, extractUserName, deps = {}) {
        WHERE type='data_input' AND user_name=? AND substr(ts,1,10)=? AND bytes > 0
        ORDER BY ts DESC LIMIT 2000`
     ).all(user, date);
+    // 히스토리 삭제(활동로그에 안 남음)와 채무자 정보 수정(경로에 id가 없음)도 "그 채무자를 처리함"으로 인정
+    try {
+      for (const t of db.prepare("SELECT DISTINCT debtor_id AS id FROM guide_touch WHERE user_name=? AND date=?").all(user, date))
+        rows.push({ path: "/api/kv/hist_m_" + t.id, refDebtorId: t.id, ts: date });
+      for (const t of db.prepare("SELECT DISTINCT debtor_id AS id FROM debtor_edit_log WHERE changed_by=? AND substr(changed_at,1,10)=?").all(user, date))
+        rows.push({ path: "/api/debtors/" + t.id, refDebtorId: t.id, ts: date });
+    } catch {}
     res.json({ date, rows });
   });
 
@@ -87,6 +94,7 @@ module.exports = function setupGuide(app, db, extractUserName, deps = {}) {
   });
 
   // ── 주 1회 돌발 미션: 매주 정해진 하루에만 열린다 (날짜는 주 단위로 고정). 답을 내면 보너스 점수.
+  db.exec(`CREATE TABLE IF NOT EXISTS guide_touch (user_name TEXT NOT NULL, date TEXT NOT NULL, debtor_id TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_guide_touch ON guide_touch(user_name, date);`);
   db.exec(`
     CREATE TABLE IF NOT EXISTS guide_surprise (
       user_name TEXT NOT NULL, ym TEXT NOT NULL, date TEXT NOT NULL, question TEXT, answer TEXT,
