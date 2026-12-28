@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import GuideBreak from "./GuideBreak.jsx";
 import GuideLegalTip from "./GuideLegalTip.jsx";
 import { GuideMinimi, GuideFireworks, TIERS, tierIndexOf, nextTierInfo } from "./GuideMinimi.jsx";
-import { GUIDE_PLANS } from "./guideRules2027.js";
+import { GUIDE_PLANS, GUIDE_RULES, prevWorkday } from "./guideRules2027.js";
+import GuideSurprise from "./GuideSurprise.jsx";
+import GuideFortune from "./GuideFortune.jsx";
 
 // ─── 업무 길라잡이 (데일리 미션) ───────────────────────────────────────────────
 // 담당자가 출근해서 뭘 할지 모를 때, 오늘 해야 할 일을 단계(미션)별로 순서대로 보여준다.
@@ -66,12 +68,8 @@ const debtorTouched = (it, rows) => it.debtorId != null && rows.some(r => {
   return !!m && String(m[1]) === String(it.debtorId);
 });
 
-// 직전 영업일(주말 제외, YYYY-MM-DD). 공휴일 목록은 월 상벌 단계에서 함께 반영한다.
-const prevBizDay = (ymd) => {
-  const d = new Date(`${ymd}T00:00:00`);
-  do { d.setDate(d.getDate() - 1); } while (d.getDay() === 0 || d.getDay() === 6);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-};
+// 직전 영업일(주말·공휴일 제외, YYYY-MM-DD) — 공휴일은 guide_rules.json
+const prevBizDay = prevWorkday;
 
 // 미션 정의 ────────────────────────────────────────────────────────────────
 // mode "item": 항목마다 완료 판정(detect) / mode "step": 해당 저장 경로에 오늘 입력이 있으면 단계 전체 완료
@@ -504,8 +502,12 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
   const yearTotal = (summary?.before || 0) + total;
   const tier = tierIndexOf(yearTotal);
   const nextTier = nextTierInfo(yearTotal);
-  const mood = allClear ? "cheer" : (summary?.missedPrev && total === 0) ? "angry" : doneCount > 0 || total > 0 ? "happy" : "normal";
+  // 직전 근무일 2일 연속 70점 미만이면 신분별 캐릭터가 오늘 70점을 넘길 때까지 잔소리한다
+  const scold = !!summary?.lowStreak && total < GUIDE_RULES.lowScore;
+  const scoldLine = GUIDE_RULES.scold[tier <= 1 ? "slave" : tier >= TIERS.length - 1 ? "king" : "noble"];
+  const mood = allClear ? "cheer" : (scold || (summary?.missedPrev && total === 0)) ? "angry" : doneCount > 0 || total > 0 ? "happy" : "normal";
   const speech = allClear ? "오늘도 수고했어요!"
+    : scold ? scoldLine
     : (summary?.missedPrev && total === 0) ? "어제 업무길라잡이를 안 하셨네요! 오늘은 꼭 해주세요"
     : total === 0 ? "업무길라잡이를 진행해 주세요"
     : "좋아요, 계속 진행해 볼까요?";
@@ -572,6 +574,8 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
             <GuideMinimi tier={tier} mood={mood} size={34} /><span>{speech}</span>
           </div>
         )}
+        {!locked && loaded && !failed && <GuideFortune userName={currentUser?.name} today={today} />}
+        {!locked && loaded && !failed && <GuideSurprise onDone={refresh} />}
         {locked && <GuideLegalTip today={today} onDone={endTip} />}
         {locked && <div style={{ fontSize: 11, color: "var(--tm)", textAlign: "center" }}>법률상식을 확인해야 다른 화면으로 이동할 수 있습니다.</div>}
         {!locked && !loaded && <div style={{ fontSize: 12, color: "var(--tm)" }}>오늘 할 일을 불러오는 중…</div>}

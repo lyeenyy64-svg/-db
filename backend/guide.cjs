@@ -2,7 +2,9 @@
 // 완료 판정에 쓰는 "오늘 내가 입력한 기록"은 user_activity_log(data_input)에서 읽고,
 // 점수는 guide_scores에 (사용자·날짜·미션·항목) 단위로 한 번만 쌓는다(중복 지급 방지).
 // 이 라우트들은 server.cjs의 접속기록 미들웨어보다 먼저 등록되므로 활동로그/입력량 통계에 섞이지 않는다.
-module.exports = function setupGuide(app, db, extractUserName) {
+const L = require("./guide_lib.cjs");
+
+module.exports = function setupGuide(app, db, extractUserName, deps = {}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS guide_scores (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,7 +80,51 @@ module.exports = function setupGuide(app, db, extractUserName) {
     const prevDate = `${prev.getFullYear()}-${p(prev.getMonth() + 1)}-${p(prev.getDate())}`;
     const prevHas = db.prepare("SELECT 1 FROM guide_scores WHERE user_name=? AND date=? AND points>0 LIMIT 1").get(user, prevDate);
     const usedBefore = db.prepare("SELECT 1 FROM guide_scores WHERE user_name=? AND date<? LIMIT 1").get(user, prevDate);
-    res.json({ year, before, prevDate, missedPrev: !prevHas && !!usedBefore });
+    // 직전 근무일 2일(연차·출장 제외) 연속 70점 미만이면 캐릭터가 잔소리한다 (2027 규칙 대상자만)
+    let lowStreak = false;
+    try { lowStreak = L.lowStreak(db, user, today, L.loadSchedule(db)); } catch { /* 일정을 못 읽으면 잔소리 생략 */ }
+    res.json({ year, before, prevDate, missedPrev: !prevHas && !!usedBefore, lowStreak });
+  });
+
+  // ── 월 1회 돌발 미션: 달마다 정해진 하루에만 열린다 (날짜는 연월로 고정). 답을 내면 보너스 점수.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS guide_surprise (
+      user_name TEXT NOT NULL, ym TEXT NOT NULL, date TEXT NOT NULL, question TEXT, answer TEXT,
+      created_at TEXT DEFAULT (datetime('now','localtime')), PRIMARY KEY(user_name, ym)
+    );
+  `);
+  const surpriseState = (user) => {
+    const today = todayStr(), ym = today.slice(0, 7);
+    const active = L.surpriseDay(ym) === today || process.env.GUIDE_SURPRISE_TEST_DATE === today; // 테스트용: 서버 .env에 오늘 날짜를 넣으면 그날 열림
+    const done = !!db.prepare("SELECT 1 FROM guide_surprise WHERE user_name=? AND ym=?").get(user, ym);
+    return { active, done, ym, today, question: L.surpriseQuestion(ym), bonus: L.rules.surpriseBonus };
+  };
+  app.get("/api/guide/surprise", (req, res) => {
+    const user = myName(req);
+    if (!user) return res.status(401).json({ error: "login required" });
+    const st = surpriseState(user);
+    res.json({ active: st.active && !st.done, question: st.question, bonus: st.bonus, ym: st.ym });
+  });
+  app.post("/api/guide/surprise", (req, res) => {
+    const user = myName(req);
+    if (!user) return res.status(401).json({ error: "login required" });
+    const st = surpriseState(user);
+    if (!st.active || st.done) return res.status(409).json({ error: "not available" });
+    const answer = String((req.body || {}).answer || "").trim().slice(0, 500);
+    if (!answer) return res.status(400).json({ error: "answer required" });
+    db.transaction(() => {
+      db.prepare("INSERT OR IGNORE INTO guide_surprise (user_name, ym, date, question, answer) VALUES (?,?,?,?,?)").run(user, st.ym, st.today, st.question, answer);
+      db.prepare("INSERT OR IGNORE INTO guide_scores (user_name, date, mission, item_id, points) VALUES (?,?,?,?,?)").run(user, st.today, "surprise", st.ym, st.bonus);
+    })();
+    res.json({ ok: true, bonus: st.bonus });
+  });
+
+  // 월 결산 미리보기 (슬랙 발송 전 확인용) — 연차·출장·공휴일 비례 환산 포함
+  app.get("/api/guide/monthly-preview", (req, res) => {
+    if (!myName(req)) return res.status(401).json({ error: "login required" });
+    const ym = /^\d{4}-\d{2}$/.test(String(req.query.ym || "")) ? String(req.query.ym) : L.prevMonth(todayStr().slice(0, 7));
+    const results = L.monthlyResults(db, ym, L.loadSchedule(db));
+    res.json({ ym, results, text: L.monthlyText(ym, results) });
   });
 
   // 일별/월별/연간 점수 (통계 화면용)
@@ -90,4 +136,7 @@ module.exports = function setupGuide(app, db, extractUserName) {
     ).all();
     res.json({ daily: q(10), monthly: q(7), yearly: q(4) });
   });
+
+  // 자동 슬랙 발송(오후 3시 알림·월 결산) — 슬랙 봇이 있을 때만
+  if (deps.slack) require("./guide_jobs.cjs")(db, deps.slack);
 };

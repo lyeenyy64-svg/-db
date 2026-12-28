@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
+import { GUIDE_RULES } from "./guideRules2027.js";
 
 // ─── 업무 길라잡이 미니미 ───────────────────────────────────────────────────────
 // 올해(1/1~12/31) 누적 점수로 신분이 오르고, 신분에 맞는 그림이 길라잡이 위에 그려진다.
 // 표정(mood)은 오늘/어제 진행 상황에 따라 바뀐다. 매년 1월 1일에 누적 점수가 0점으로 초기화된다.
 
-export const TIERS = [
-  { name: "노예", min: 0, max: 2000 },
-  { name: "평민", min: 2001, max: 4000 },
-  { name: "기사", min: 4001, max: 6000 },
-  { name: "귀족", min: 6001, max: 8000 },
-  { name: "왕", min: 8001, max: 10000 },
-  { name: "신", min: 10001, max: Infinity },
-];
+// 신분 8단계 — 경계 점수는 guide_rules.json (2027 규칙)
+export const TIERS = GUIDE_RULES.tiers.map((t, i, arr) => ({ name: t.name, min: t.min, max: arr[i + 1] ? arr[i + 1].min - 1 : Infinity }));
 
 export const tierIndexOf = (score) => {
   const s = Math.max(0, Math.floor(Number(score) || 0));
@@ -92,9 +87,34 @@ const OUTFITS = [
   },
 ];
 
+// ── 귀족 계급(남작~공작): 같은 몸통에 색·모자·장신구만 바꾼다 ──
+const NobleBody = ({ coat, trim, buttons = "#f5b800" }) => <><path d="M24 100 Q24 76 50 76 Q76 76 76 100Z" fill={coat} /><path d="M42 76 L50 92 L58 76 Z" fill="#fafafa" stroke="#bdbdbd" strokeWidth="1.2" /><circle cx="50" cy="94" r="2" fill={buttons} /><circle cx="50" cy="100" r="2" fill={buttons} /><path d="M24 100 Q24 90 30 84 M76 100 Q76 90 70 84" fill="none" stroke={trim} strokeWidth="2" /></>;
+const OUTFIT_BARON = { // 남작 — 초록 코트, 은빛 단추 달린 베레모
+  back: null,
+  body: <NobleBody coat="#2e7d32" trim="#cfd8dc" buttons="#cfd8dc" />,
+  front: <><Hair color="#4e342e" /><path d="M26 36 Q50 10 74 36 Q50 28 26 36Z" fill="#33691e" stroke="#1b5e20" strokeWidth="1.6" /><circle cx="50" cy="14" r="2.6" fill="#cfd8dc" /></>,
+};
+const OUTFIT_VISCOUNT = { // 자작 — 파란 코트, 흰 깃털 모자
+  back: null,
+  body: <NobleBody coat="#1565c0" trim="#e3f2fd" />,
+  front: <><Hair color="#3e2723" /><path d="M20 34 L50 8 L80 34 Q50 27 20 34Z" fill="#0d47a1" stroke="#0a2f6b" strokeWidth="1.6" strokeLinejoin="round" /><path d="M62 16 Q80 2 82 20 Q72 14 64 22Z" fill="#fafafa" stroke="#bdbdbd" strokeWidth="1.2" /></>,
+};
+const OUTFIT_MARQUIS = { // 후작 — 자주빛 코트, 금띠 모자와 붉은 깃털, 외알 안경
+  back: null,
+  body: <NobleBody coat="#8e1b3a" trim="#f5b800" />,
+  front: <><Hair color="#212121" /><ellipse cx="50" cy="30" rx="31" ry="5.4" fill="#3b0d1a" /><path d="M34 30 Q34 8 50 8 Q66 8 66 30Z" fill="#5a1226" /><rect x="34" y="23" width="32" height="5" fill="#f5b800" /><path d="M58 10 Q72 -2 76 14 Q66 10 62 18Z" fill="#e53935" stroke="#b71c1c" strokeWidth="1.2" /><circle cx="60" cy="53" r="7.5" fill="none" stroke="#f5b800" strokeWidth="1.8" /><path d="M66 58 Q70 70 66 80" fill="none" stroke="#f5b800" strokeWidth="1.2" /></>,
+};
+const OUTFIT_DUKE = { // 공작 — 남색 망토·코트, 금 어깨띠, 작은 은관(보석)
+  back: <path d="M16 100 Q18 70 50 70 Q82 70 84 100Z" fill="#1a237e" />,
+  body: <><NobleBody coat="#283593" trim="#f5b800" /><path d="M30 78 L70 98" stroke="#f5b800" strokeWidth="4" strokeLinecap="round" /></>,
+  front: <><Hair color="#5d4037" /><path d="M34 28 L32 12 L42 20 L50 8 L58 20 L68 12 L66 28Z" fill="#cfd8dc" stroke="#78909c" strokeWidth="1.6" strokeLinejoin="round" /><rect x="34" y="25" width="32" height="5" rx="1.5" fill="#b0bec5" stroke="#78909c" strokeWidth="1.2" /><circle cx="50" cy="27.5" r="2.2" fill="#e53935" /><circle cx="41" cy="27.5" r="1.6" fill="#1e88e5" /><circle cx="59" cy="27.5" r="1.6" fill="#43a047" /></>,
+};
+// 노예·평민 / 남작·자작 / 백작(예전 귀족) / 후작·공작 / 왕 — 신분 순서대로 (예전 기사·신 그림은 쓰지 않는다)
+const TIER_OUTFITS = [OUTFITS[0], OUTFITS[1], OUTFIT_BARON, OUTFIT_VISCOUNT, OUTFITS[3], OUTFIT_MARQUIS, OUTFIT_DUKE, OUTFITS[4]];
+
 export function GuideMinimi({ tier = 0, mood = "normal", size = 56 }) {
-  const t = Math.max(0, Math.min(OUTFITS.length - 1, tier));
-  const o = OUTFITS[t];
+  const t = Math.max(0, Math.min(TIER_OUTFITS.length - 1, tier));
+  const o = TIER_OUTFITS[t];
   return (
     <svg viewBox="0 0 100 100" width={size} height={size} role="img" aria-label={`${TIERS[t].name} 미니미`} style={{ display: "block", flexShrink: 0, overflow: "visible" }}>
       <defs>

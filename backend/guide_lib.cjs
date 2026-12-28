@@ -1,0 +1,107 @@
+// 업무 길라잡이 2027 규칙 계산(순수 함수) — 근무일/연차·출장 제외/월 환산 점수/상벌/돌발 미션 날짜.
+// 규칙 값은 src/guide_rules.json 한 곳에서만 가져온다 (프론트와 공유, 2027년 내 변경 금지).
+const path = require("path");
+const rules = require(path.join(__dirname, "..", "src", "guide_rules.json"));
+
+const p2 = n => String(n).padStart(2, "0");
+const fmt = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+const parse = s => new Date(`${s}T00:00:00`);
+const HOL = new Set(rules.holidays);
+const todayStr = () => fmt(new Date());
+const isWorkday = s => { const d = parse(s).getDay(); return d !== 0 && d !== 6 && !HOL.has(s); };
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return fmt(d); };
+const daysOfMonth = ym => { const [y, m] = ym.split("-").map(Number); return Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${ym}-${p2(i + 1)}`); };
+const workdaysOfMonth = ym => daysOfMonth(ym).filter(isWorkday);
+const prevMonth = ym => { const [y, m] = ym.split("-").map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}`; };
+
+// 월간 주요일정(kv manual_monthly_schedule) 읽기
+function loadSchedule(db) {
+  try {
+    const r = db.prepare("SELECT value FROM kv_store WHERE key='manual_monthly_schedule'").get();
+    if (!r) return [];
+    let v = JSON.parse(r.value);
+    if (typeof v === "string") v = JSON.parse(v);
+    return Array.isArray(v) ? v : [];
+  } catch { return []; }
+}
+
+// 이름/이름 뒷 두 글자(예: 배현진/현진)가 문장에 들어 있으면 그 사람 것으로 본다 (프론트 mentionsUser와 같은 규칙)
+const mentions = (name, ...texts) => {
+  const n = String(name || "").trim(); if (n.length < 2) return false;
+  const keys = [n, n.length >= 3 ? n.slice(-2) : null].filter(Boolean);
+  const t = texts.map(x => String(x || "")).join(" ");
+  return keys.some(k => t.includes(k));
+};
+
+// 그 사람의 연차·출장일 (월간 일정 탭). 연차=구성원 이름 칸, 출장=내용에 이름이 있어야 본인 것으로 인정
+function offDaySet(user, sched) {
+  const set = new Set();
+  for (const s of sched) {
+    if (!s || !s.date) continue;
+    const mine = s.type === "leave" ? mentions(user, s.text) : s.type === "trip" ? mentions(user, s.text, s.detail) : false;
+    if (!mine) continue;
+    const end = s.endDate && s.endDate >= s.date ? s.endDate : s.date;
+    let d = s.date, guard = 0;
+    while (d <= end && guard++ < 370) { set.add(d); d = addDays(d, 1); }
+  }
+  return set;
+}
+
+const isPlanUser = user => !!rules.plans[user];
+
+// 직전 근무일 2일(연차·출장 제외) 연속 70점 미만이면 true — 처음 쓰는 사람에게는 화내지 않는다
+function lowStreak(db, user, today, sched) {
+  if (!isPlanUser(user)) return false;
+  const off = offDaySet(user, sched);
+  const days = [];
+  let d = today, guard = 0;
+  while (days.length < 2 && guard++ < 30) {
+    d = addDays(d, -1);
+    if (isWorkday(d) && !off.has(d)) days.push(d);
+  }
+  if (days.length < 2) return false;
+  const q = db.prepare("SELECT COALESCE(SUM(points),0) AS s FROM guide_scores WHERE user_name=? AND date=?");
+  if (!days.every(x => q.get(user, x).s < rules.lowScore)) return false;
+  return !!db.prepare("SELECT 1 FROM guide_scores WHERE user_name=? AND date<? LIMIT 1").get(user, days[days.length - 1]);
+}
+
+// 월 결산: 본인 근무일(평일 − 공휴일 − 연차·출장) 기준으로 환산해 구간을 정한다.
+//   환산점수 = 월 획득점수 ÷ (본인 근무일 × 100) × (기준일수 21 × 100)
+function monthlyResults(db, ym, sched) {
+  const wd = workdaysOfMonth(ym);
+  return Object.keys(rules.plans).map(user => {
+    const score = db.prepare("SELECT COALESCE(SUM(points),0) AS s FROM guide_scores WHERE user_name=? AND substr(date,1,7)=?").get(user, ym).s;
+    const off = offDaySet(user, sched);
+    const eff = wd.filter(x => !off.has(x)).length;
+    const norm = eff > 0 ? Math.round(score / (eff * rules.dayMax) * rules.refDays * rules.dayMax) : null;
+    const band = norm == null ? null : rules.monthlyBands.find(b => norm >= b.min) || null;
+    return { user, score, workdays: wd.length, effDays: eff, offDays: wd.length - eff, norm, band };
+  });
+}
+
+function monthlyText(ym, results) {
+  const [y, m] = ym.split("-");
+  const lines = [`📊 *${y}년 ${Number(m)}월 업무길라잡이 결산*`, ""];
+  for (const r of results) {
+    const adj = r.offDays > 0 ? ` (연차·출장·공휴일 반영, 근무 ${r.effDays}일 기준)` : "";
+    if (r.norm == null) { lines.push(`• ${r.user} — 해당 월 근무일 없음`); continue; }
+    const b = r.band;
+    const tail = b ? `${b.emoji} *${b.label}*${b.note ? ` — ${b.note}` : ""}` : "";
+    lines.push(`• ${r.user} — ${r.score.toLocaleString()}점 → 환산 ${r.norm.toLocaleString()}점${adj} ${tail}`.trimEnd());
+  }
+  lines.push("", "_환산점수 = 월 획득점수 ÷ (근무일 × 100) × 2,100_");
+  return lines.join("\n");
+}
+
+// 월 1회 돌발 미션 날짜: 그 달 근무일 중 첫날·마지막날을 뺀 하루를 달(YYYY-MM)로 고정해 정한다 (새로고침해도 안 바뀜)
+function surpriseDay(ym) {
+  const wd = workdaysOfMonth(ym);
+  if (wd.length === 0) return null;
+  const pool = wd.length > 3 ? wd.slice(1, -1) : wd;
+  let h = 7;
+  for (const c of ym) h = (h * 31 + c.charCodeAt(0)) % 100003;
+  return pool[h % pool.length];
+}
+const surpriseQuestion = ym => rules.surpriseQuestions[(Number(ym.slice(5, 7)) - 1) % rules.surpriseQuestions.length];
+
+module.exports = { rules, fmt, todayStr, isWorkday, addDays, workdaysOfMonth, prevMonth, loadSchedule, offDaySet, mentions, isPlanUser, lowStreak, monthlyResults, monthlyText, surpriseDay, surpriseQuestion };

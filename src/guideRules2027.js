@@ -1,28 +1,16 @@
 // ─── 업무 길라잡이 2027 규칙 (고정) ─────────────────────────────────────────────
+// 실제 값은 guide_rules.json 한 곳에만 둔다 (서버 backend/guide_lib.cjs도 같은 파일을 읽는다).
 // 적용: 2027-01-01 ~ 2027-12-31 (그 전은 테스트 기간 — 점수는 연도별로 집계되므로 2026 점수는 2027에 섞이지 않는다)
-// 기준 5: 이 기간에는 규칙이 변하지 않아야 하므로, 단계 구성과 배점은 이 파일 한 곳에서만 정한다.
-// 일 최대 100점. 단계마다 점수는 한 번만 지급(건당 점수·단계 보너스 없음). 대상자가 없어 [없음]을 확인해도 단계 점수를 그대로 받는다.
-// 형식: 이름 → [[단계키, 점수], ...]  (단계 정의는 GuideQuest.jsx의 buildMissions)
+// 일 최대 100점. 단계마다 점수는 한 번만 지급(건당 점수·단계 보너스 없음). 단계 정의는 GuideQuest.jsx의 buildMissions.
+import rules from "./guide_rules.json";
 
-export const GUIDE_RULES_VERSION = "2027.1";
-export const GUIDE_DAY_MAX = 100;
+export const GUIDE_RULES = rules;
+export const GUIDE_RULES_VERSION = rules.version;
+export const GUIDE_DAY_MAX = rules.dayMax;
+export const GUIDE_PLANS = rules.plans;
+const HOL = new Set(rules.holidays);
 
-export const GUIDE_PLANS = {
-  "김준원": [
-    ["slackMail", 20],     // 슬랙·이메일 업무처리 — [확인]
-    ["keyIssues", 10],     // 주요현안(신용분석·강제집행 등) 조치
-    ["todoCheck", 10],     // To Do List 등록·완료·결과 변경
-    ["notion", 10],        // 노션 주요업무 수정·변경 — [확인]
-    ["aging", 20],         // 연체 에이징 오래된 3명 조치(히스토리)
-    ["installment2", 20],  // 어제(직전 영업일)·오늘 분할상환 대상자 히스토리
-    ["contact2", 10],      // CONTACT 현황 오래된 2명 조치(히스토리)
-  ],
-  "배현진": [
-    ["todoAdd", 10],       // 오늘 To Do List 1개 이상 등록
-    ["installment2", 20],  // 어제(직전 영업일)·오늘 분할상환 대상자 히스토리
-    ["credit", 10],        // 신용조회 대상자 결과값 입력
-    ["legalTodo", 30],     // 일반 법무 검토·자문 수행 → To Do 결과 내용 변경
-    ["aging1", 10],        // 연체 에이징 가장 오래된 1명 조치(히스토리)
-    ["extraWork", 20],     // 기타 추가 잡업무(선택) — 등록 시 20점, 패스는 0점
-  ],
-};
+const p2 = n => String(n).padStart(2, "0");
+const fmt = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+export const isWorkday = (ymd) => { const d = new Date(`${ymd}T00:00:00`).getDay(); return d !== 0 && d !== 6 && !HOL.has(ymd); };
+export const prevWorkday = (ymd) => { const d = new Date(`${ymd}T00:00:00`); do { d.setDate(d.getDate() - 1); } while (!isWorkday(fmt(d))); return fmt(d); };
