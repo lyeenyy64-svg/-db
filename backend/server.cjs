@@ -140,6 +140,7 @@ try { db.exec("ALTER TABLE installment_schedules ADD COLUMN rolled_over_from TEX
     ["credit_report_url",   "TEXT"],
     ["resident_copy_url",   "TEXT"],
     ["exec_title_url",      "TEXT"],
+    ["exec_title_type",     "TEXT"],
     ["subrogation_doc_url", "TEXT"],
     ["latest_address",      "TEXT"],
     ["latest_address_lat",  "REAL"],
@@ -1263,7 +1264,7 @@ app.get("/api/debtors", (req, res) => {
     SELECT id, brand_code AS brand, brand_name AS brandName, category, assignee, name,
            phone, hub_code AS hubCode, hub_name AS hubName, debt_cause AS debtCause,
            collection_status AS collectionStatus, exec_title AS execTitle,
-           exec_title_url AS execTitleUrl,
+           exec_title_url AS execTitleUrl, exec_title_type AS execTitleType,
            loan_date AS loanDate, statute_extension_date AS statuteExtensionDate, statute_extension_reason AS statuteExtensionReason,
            subrogation_month AS subrogationMonth,
            subrogation_month_cleared AS subrogationMonthCleared,
@@ -2769,14 +2770,14 @@ app.post("/api/debtors", (req, res) => {
     const id = b.id || `NPL${Date.now()}`;
     db.prepare(`
       INSERT INTO debtors (id, brand_code, category, assignee, name, phone,
-        hub_code, hub_name, debt_cause, collection_status, exec_title, exec_title_url,
+        hub_code, hub_name, debt_cause, collection_status, exec_title, exec_title_url, exec_title_type,
         loan_date, subrogation_month, birth_date, resident_number, sales_rep, key_notes,
         principal_balance, adjustment, collected_amount)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `).run(
       id, b.brand || "B", b.category || "", b.assignee || "",
       b.name || "", b.phone || "", b.hubCode || "", b.hubName || "",
-      b.debtCause || "", b.collectionStatus || "", b.execTitle ? 1 : 0, b.execTitleUrl || "",
+      b.debtCause || "", b.collectionStatus || "", b.execTitle ? 1 : 0, b.execTitleUrl || "", b.execTitleType || "",
       b.loanDate || "", b.subrogationMonth || "", b.birthDate || "", encryptPii(b.residentNumber || ""),
       b.salesRep || "", b.keyNotes || "",
       b.principalBalance || 0, b.adjustment || 0, b.collectedAmount || 0
@@ -2874,7 +2875,7 @@ app.patch("/api/debtors/bulk", (req, res) => {
 const DEBTOR_FIELD_MAP = {
   category:"category",assignee:"assignee",name:"name",phone:"phone",
   hubCode:"hub_code",hubName:"hub_name",debtCause:"debt_cause",collectionStatus:"collection_status",
-  execTitle:"exec_title",execTitleUrl:"exec_title_url",loanDate:"loan_date",
+  execTitle:"exec_title",execTitleUrl:"exec_title_url",execTitleType:"exec_title_type",loanDate:"loan_date",
   statuteExtensionDate:"statute_extension_date",
   statuteExtensionReason:"statute_extension_reason",
   subrogationMonth:"subrogation_month",subrogationDocUrl:"subrogation_doc_url",
@@ -2904,7 +2905,7 @@ function maskLogVal(field, v) {
 const DEBTOR_FIELD_LABELS = {
   category:"분류",assignee:"담당자",name:"채무자명",phone:"연락처",
   hubCode:"코드",hubName:"허브/지점",debtCause:"채무발생원인",collectionStatus:"추심상태",
-  execTitle:"집행권원",execTitleUrl:"집행권원PDF",loanDate:"대여일자",
+  execTitle:"집행권원",execTitleType:"집행권원 종류",execTitleUrl:"집행권원PDF",loanDate:"대여일자",
   statuteExtensionDate:"채권 소멸시효 연장일",
   statuteExtensionReason:"소멸시효 연장 사유근거",
   subrogationMonth:"대위변제월",subrogationDocUrl:"대위변제증명서PDF",
