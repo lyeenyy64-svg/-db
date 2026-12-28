@@ -86,7 +86,7 @@ module.exports = function setupGuide(app, db, extractUserName, deps = {}) {
     res.json({ year, before, prevDate, missedPrev: !prevHas && !!usedBefore, lowStreak });
   });
 
-  // ── 월 1회 돌발 미션: 달마다 정해진 하루에만 열린다 (날짜는 연월로 고정). 답을 내면 보너스 점수.
+  // ── 주 1회 돌발 미션: 매주 정해진 하루에만 열린다 (날짜는 주 단위로 고정). 답을 내면 보너스 점수.
   db.exec(`
     CREATE TABLE IF NOT EXISTS guide_surprise (
       user_name TEXT NOT NULL, ym TEXT NOT NULL, date TEXT NOT NULL, question TEXT, answer TEXT,
@@ -94,7 +94,7 @@ module.exports = function setupGuide(app, db, extractUserName, deps = {}) {
     );
   `);
   const surpriseState = (user) => {
-    const today = todayStr(), ym = today.slice(0, 7);
+    const today = todayStr(), ym = L.weekKey(today); // ym 칸에는 그 주 월요일 날짜를 저장
     const active = L.surpriseDay(ym) === today || process.env.GUIDE_SURPRISE_TEST_DATE === today; // 테스트용: 서버 .env에 오늘 날짜를 넣으면 그날 열림
     const done = !!db.prepare("SELECT 1 FROM guide_surprise WHERE user_name=? AND ym=?").get(user, ym);
     return { active, done, ym, today, question: L.surpriseQuestion(ym), bonus: L.rules.surpriseBonus };

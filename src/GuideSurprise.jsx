@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-// 월 1회 돌발 미션 — 서버가 정한 그날(연월로 고정)에만 열리는 가벼운 질문. 답하면 보너스 점수.
+// 주 1회 돌발 미션 — 서버가 정한 그날(주 단위로 고정)에만 열리는 가벼운 질문. 답하면 보너스 점수.
 export default function GuideSurprise({ onDone }) {
   const [st, setSt] = useState(null);       // {active, question, bonus}
   const [text, setText] = useState("");
@@ -27,7 +27,7 @@ export default function GuideSurprise({ onDone }) {
   if (!st?.active) return null;
   return (
     <div style={{ border: "2px dashed #f59e0b", borderRadius: 12, padding: 12, marginBottom: 12, background: "rgba(245,158,11,.07)" }}>
-      <div style={{ fontSize: 11, fontWeight: 800, color: "#d97706" }}>🎲 이달의 돌발 미션 · 보너스 +{st.bonus}점</div>
+      <div style={{ fontSize: 11, fontWeight: 800, color: "#d97706" }}>🎲 이번 주 돌발 미션 · 보너스 +{st.bonus}점</div>
       <div style={{ fontSize: 14, fontWeight: 800, color: "var(--tp)", margin: "4px 0 8px" }}>{st.question}</div>
       <textarea value={text} onChange={e => setText(e.target.value)} maxLength={500} rows={2} placeholder="가볍게 한두 줄로 적어 주세요"
         style={{ width: "100%", boxSizing: "border-box", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--brd)", background: "var(--bg2)", color: "var(--tp)", fontSize: 12, resize: "vertical" }} />

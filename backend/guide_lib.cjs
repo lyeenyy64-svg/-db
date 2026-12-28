@@ -93,15 +93,19 @@ function monthlyText(ym, results) {
   return lines.join("\n");
 }
 
-// 월 1회 돌발 미션 날짜: 그 달 근무일 중 첫날·마지막날을 뺀 하루를 달(YYYY-MM)로 고정해 정한다 (새로고침해도 안 바뀜)
-function surpriseDay(ym) {
-  const wd = workdaysOfMonth(ym);
+// 주 1회 돌발 미션: 그 주(월~금) 근무일 중 하루를 주(월요일 날짜)로 고정해 정한다 (새로고침해도 안 바뀜)
+const weekKey = s => { const d = parse(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return fmt(d); }; // 그 주 월요일
+function surpriseDay(wk) {
+  const wd = [0, 1, 2, 3, 4].map(i => addDays(wk, i)).filter(isWorkday);
   if (wd.length === 0) return null;
-  const pool = wd.length > 3 ? wd.slice(1, -1) : wd;
   let h = 7;
-  for (const c of ym) h = (h * 31 + c.charCodeAt(0)) % 100003;
-  return pool[h % pool.length];
+  for (const c of wk) h = (h * 31 + c.charCodeAt(0)) % 100003;
+  return wd[h % wd.length];
 }
-const surpriseQuestion = ym => rules.surpriseQuestions[(Number(ym.slice(5, 7)) - 1) % rules.surpriseQuestions.length];
+const surpriseQuestion = wk => {
+  const n = Math.floor((parse(wk) - parse("2027-01-04")) / (7 * 86400000));
+  const L = rules.surpriseQuestions.length;
+  return rules.surpriseQuestions[((n % L) + L) % L];
+};
 
-module.exports = { rules, fmt, todayStr, isWorkday, addDays, workdaysOfMonth, prevMonth, loadSchedule, offDaySet, mentions, isPlanUser, lowStreak, monthlyResults, monthlyText, surpriseDay, surpriseQuestion };
+module.exports = { rules, fmt, todayStr, isWorkday, addDays, workdaysOfMonth, prevMonth, loadSchedule, offDaySet, mentions, isPlanUser, lowStreak, monthlyResults, monthlyText, weekKey, surpriseDay, surpriseQuestion };
