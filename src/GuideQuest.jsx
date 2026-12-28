@@ -100,6 +100,21 @@ function buildMissions(ctx) {
     return list;
   };
 
+  // 연체 에이징: 최근 입금(없으면 대여)일로부터 가장 오래 지난 내 담당 n명 (연 시점에 고정)
+  const agingMission = (n) => ({
+    label: `연체 에이징 분석 (오래된 ${n}명)`, mode: "item",
+    hint: `연체가 가장 오래된 채무자 ${n}명을 정밀 파악하고 조치·목표를 히스토리에 기록하세요`,
+    items: () => {
+      if (ctx.agingSnapRef?.current) return ctx.agingSnapRef.current;
+      const list = (ctx.agingBuckets || []).flatMap(b => b.items).filter(d => isMine(d.assignee))
+        .sort((x, y) => (y.agingDays ?? 0) - (x.agingDays ?? 0)).slice(0, n)
+        .map(d => ({ id: String(d.id), debtorId: d.id, title: d.name || "-", sub: `${d.category || ""} · 최근 입금/대여 후 ${d.agingDays}일 경과`, go: () => nav.debtor(d) }));
+      if (list.length && ctx.agingSnapRef) ctx.agingSnapRef.current = list;
+      return list;
+    },
+    detect: (it, rows) => debtorTouched(it, rows),
+  });
+
   return {
     installment: {
       label: "오늘 분할상환 대상자", mode: "item", points: ITEM_POINTS, confirmEmpty: true,
@@ -262,18 +277,24 @@ function buildMissions(ctx) {
       hint: "당일 노션 주요업무를 수정·변경한 뒤 [확인]을 누르세요",
       items: () => [{ id: "notion", title: "노션 주요업무 처리", sub: "수정·변경할 업무가 없으면 바로 [확인]" }],
     },
-    aging: {
-      label: "연체 에이징 분석 (오래된 3명)", mode: "item",
-      hint: "연체가 가장 오래된 채무자 3명을 정밀 파악하고 조치·목표를 히스토리에 기록하세요",
-      items: () => {
-        if (ctx.agingSnapRef?.current) return ctx.agingSnapRef.current;
-        const list = (ctx.agingBuckets || []).flatMap(b => b.items).filter(d => isMine(d.assignee))
-          .sort((x, y) => (y.agingDays ?? 0) - (x.agingDays ?? 0)).slice(0, 3)
-          .map(d => ({ id: String(d.id), debtorId: d.id, title: d.name || "-", sub: `${d.category || ""} · 최근 입금/대여 후 ${d.agingDays}일 경과`, go: () => nav.debtor(d) }));
-        if (list.length && ctx.agingSnapRef) ctx.agingSnapRef.current = list;
-        return list;
-      },
-      detect: (it, rows) => debtorTouched(it, rows),
+    aging: agingMission(3),
+    aging1: agingMission(1),
+    todoAdd: {
+      label: "To Do List 등록", mode: "step",
+      hint: "오늘 처리할 업무를 To Do List에 1개 이상 등록하세요",
+      items: () => [{ id: "todoAdd", title: "To Do List 등록하기", sub: "업무 내용을 적어 1개 이상 등록하면 완료", go: () => nav.tab("issues") }],
+      stepDetect: () => (data.todoList || []).some(t => !t.deleted && t.source !== "guide-extra" && t.createdAt === today && String(t.task || "").trim() && (isMine(t.createdBy) || isMine(t.assignee))),
+    },
+    legalTodo: {
+      label: "일반 법무 검토 · 자문 대응", mode: "step",
+      hint: "검토·자문 등 법무 업무를 1건 이상 수행하고 To Do List의 결과 내용을 입력·변경하세요",
+      items: () => [{ id: "legalTodo", title: "법무 검토/자문 결과를 To Do List에 반영", sub: "오늘 결과 내용을 입력·변경한 항목이 1건 이상이면 완료", go: () => nav.tab("issues") }],
+      stepDetect: () => (data.todoList || []).some(t => !t.deleted && t.source !== "guide-extra" && t.resultUpdatedAt === today && String(t.result || "").trim() && (isMine(t.resultUpdatedBy) || isMine(t.assignee))),
+    },
+    extraWork: {
+      label: "기타 추가 잡업무 (선택)", mode: "check", extra: true,
+      hint: "행정·품의 등 잡업무를 했다면 등록하세요. 하지 않았다면 [패스] (패스는 점수 없음)",
+      items: () => [{ id: "extraWork", title: "추가 잡업무 등록", sub: "등록하면 To Do 완료 칸에 자동 기재됩니다" }],
     },
     installment2: {
       label: "분할상환 대상자 (어제 · 오늘)", mode: "item", confirmEmpty: true,
@@ -344,6 +365,7 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
   const [summary, setSummary] = useState(null); // {before: 오늘 제외 올해 누적, missedPrev: 전 영업일 미진행}
   const [fire, setFire] = useState(false);       // 오늘 미션을 막 끝냈을 때 전체화면 폭죽
   const wasNotClear = useRef(false);
+  const [extraText, setExtraText] = useState("");
   const [pos, setPos] = useState(null); // null이면 기본(우하단), 드래그하면 {x,y}
 
   const startDrag = (e) => {
@@ -434,7 +456,7 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
     const m = missions[key];
     const items = m.items();
     let done;
-    const stepAwarded = !!m.fixed && awardedSet.has(`${key}|step`); // 2027 규칙: 단계 점수를 이미 받았으면 완료
+    const stepAwarded = !!m.fixed && (awardedSet.has(`${key}|step`) || awardedSet.has(`${key}|pass`)); // 2027 규칙: 단계 점수를 이미 받았으면 완료
     if (m.mode === "item") {
       items.forEach(it => {
         const k = `${key}|${it.id}`;
@@ -461,7 +483,7 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
     if (!loaded || failed) return;
     for (const s of steps) {
       if (s.m.fixed) { // 2027 규칙: 단계 점수 한 번, 건당 점수·단계 보너스 없음
-        if (s.done && !s.empty && !awardedSet.has(`${s.key}|step`)) grant(s.key, "step", s.m.points);
+        if (s.done && !s.empty && !awardedSet.has(`${s.key}|step`) && !awardedSet.has(`${s.key}|pass`)) grant(s.key, "step", s.m.points);
         continue;
       }
       if (s.m.mode === "item") {
@@ -581,7 +603,7 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
                     <div style={{ fontSize: 12, fontWeight: 600, color: "var(--tp)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textDecoration: it.done ? "line-through" : "none" }}>{it.title}{it.badge && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "var(--acc)", background: "var(--hover)", borderRadius: 4, padding: "1px 5px", textDecoration: "none", display: "inline-block" }}>{it.badge}</span>}{it.held && <span style={{ marginLeft: 6, fontSize: 10, color: "var(--tm)" }}>보류</span>}{it.wip && <span style={{ marginLeft: 6, fontSize: 10, color: "var(--tm)" }}>진행중</span>}</div>
                     {it.sub && <div style={{ fontSize: 10, color: "var(--tm)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.sub}</div>}
                   </div>
-                  {!it.done && current.m.mode === "check" && <button style={{ ...btn, background: "var(--acc)", color: "#fff", border: "none" }} onClick={() => grant(current.key, current.m.fixed ? "step" : it.id, current.m.points)}>확인</button>}
+                  {!it.done && current.m.mode === "check" && !current.m.extra && <button style={{ ...btn, background: "var(--acc)", color: "#fff", border: "none" }} onClick={() => grant(current.key, current.m.fixed ? "step" : it.id, current.m.points)}>확인</button>}
                   {!it.done && current.m.allowProgress && <button style={btn} onClick={() => grant(current.key, `${it.id}~wip`, WIP_POINTS)}>진행중</button>}
                   {!it.done && current.m.allowHold && <button style={btn} onClick={() => grant(current.key, it.id, 0)}>보류</button>}
                   {!it.done && it.go && <button style={btn} onClick={it.go}>이동</button>}
@@ -593,6 +615,15 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
                 <div style={{ fontSize: 13, color: "var(--ts)", marginBottom: 10 }}>오늘 해당 대상자가 없습니다.</div>
                 <button disabled={!dataReady} onClick={() => grant(current.key, "none", current.m.fixed ? current.m.points : NONE_POINTS)} style={{ ...btn, padding: "8px 28px", fontSize: 13, background: "var(--acc)", color: "#fff", border: "none", opacity: dataReady ? 1 : 0.5 }}>{current.m.emptyLabel || "없음"}</button>
                 <div style={{ fontSize: 10, color: "var(--tm)", marginTop: 6 }}>확인 후 [{current.m.emptyLabel || "없음"}]을 누르면 다음 단계로 넘어갑니다 (+{current.m.fixed ? current.m.points : NONE_POINTS}점)</div>
+              </div>
+            )}
+            {current.m.extra && (
+              <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                <input value={extraText} onChange={e => setExtraText(e.target.value)} placeholder="+ 한 잡업무 내용 (예: 품의서 작성)" maxLength={200}
+                  style={{ flex: 1, minWidth: 0, padding: "6px 8px", borderRadius: 6, border: "1px solid var(--brd)", background: "var(--bg2)", color: "var(--tp)", fontSize: 12 }} />
+                <button disabled={!extraText.trim()} style={{ ...btn, background: "var(--acc)", color: "#fff", border: "none", opacity: extraText.trim() ? 1 : 0.5 }}
+                  onClick={() => { nav.addDoneTodo(extraText.trim()); setExtraText(""); grant(current.key, "step", current.m.points); }}>등록</button>
+                <button style={btn} onClick={() => grant(current.key, "pass", 0)}>패스</button>
               </div>
             )}
             {current.m.mode === "step" && <div style={{ fontSize: 10, color: "var(--tm)", marginTop: 8 }}>이 단계는 해당 화면에서 데이터를 한 번 입력/수정하면 완료됩니다.</div>}

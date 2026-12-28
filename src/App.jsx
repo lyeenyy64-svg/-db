@@ -4561,11 +4561,16 @@ function MainApp({ authUser, onLogout }) {
     }
   };
   // ─── 주요현안 (강제집행/신용분석/협의 대상자) ───────────
-  const addKeyIssue = (listKey, rec) => {
+  const addKeyIssue = (listKey, rec0) => {
+    // To Do: 업무길라잡이가 "오늘 내가 등록했는지" 판정할 수 있게 등록자를 남긴다
+    const rec = listKey === "todoList" && !rec0.createdBy ? { ...rec0, createdBy: currentUser?.name || "" } : rec0;
     setData(prev => ({ ...prev, [listKey]: [rec, ...prev[listKey]] }));
     addMR(MK[listKey], rec);
   };
-  const updateKeyIssue = (listKey, id, patch) => {
+  const updateKeyIssue = (listKey, id, patch0) => {
+    // To Do: 결과·상태를 바꾼 날짜와 사람을 남긴다 (업무길라잡이 "결과 변경" 판정용, 등록과 수정을 구분)
+    const patch = listKey === "todoList" && ("result" in patch0 || "status" in patch0) && !("resultUpdatedAt" in patch0)
+      ? { ...patch0, resultUpdatedAt: today(), resultUpdatedBy: currentUser?.name || "" } : patch0;
     setData(prev => ({ ...prev, [listKey]: prev[listKey].map(r => r.id === id ? { ...r, ...patch } : r) }));
     updateMR(MK[listKey], id, patch);
   };
@@ -14627,6 +14632,8 @@ function MainApp({ authUser, onLogout }) {
               debtor: d => navigateToDebtor(d, "히스토리"),
               caseOf: (t, id) => { setTab(t); ({ minsa: setMinsaOpenCaseId, legal: setLegalOpenCaseId, rehabBankruptcy: setRehabOpenCaseId })[t]?.(id); },
               tab: t => setTab(t),
+              // 길라잡이 "추가업무"(간이메모): 완료 상태의 To Do로 바로 기재
+              addDoneTodo: text => addKeyIssue("todoList", { id: uid("TODO"), assignee: currentUser?.name || "", priority: "보통", task: text, result: "", status: "완료", createdAt: today(), completedAt: today(), deleted: false, source: "guide-extra" }),
               pending: () => { setTab("payments"); setPaymentsSubTab("미매칭"); },
               schedule: () => { setTab("issues"); setTimeout(() => { document.getElementById("monthly-schedule-calendar")?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50); },
             }} />}
