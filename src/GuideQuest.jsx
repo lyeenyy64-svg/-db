@@ -507,9 +507,9 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
   const allClear = loaded && active.length > 0 && !current;
   const yearTotal = (summary?.before || 0) + total;
   const planToday = awards.filter(a => a.mission !== "surprise").reduce((n, a) => n + (a.points || 0), 0); // 돌발 미션 보너스는 100점 달성에서 제외
-  const etaText = (() => { const p = summary?.pace; if (!p || !nextTier || !p.date) return ""; if (p.date.slice(0, 4) !== today.slice(0, 4)) return " · 올해 안엔 어려워요"; return ` · 지금 속도면 ${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8, 10))}`; })();
   const tier = tierIndexOf(yearTotal);
   const nextTier = nextTierInfo(yearTotal);
+  const etaText = (() => { const p = summary?.pace; if (!p || !nextTier || !p.date) return ""; if (p.date.slice(0, 4) !== today.slice(0, 4)) return " · 올해 안엔 어려워요"; return ` · 지금 속도면 ${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8, 10))}`; })();
   // 직전 근무일 2일 연속 70점 미만이면 신분별 캐릭터가 오늘 70점을 넘길 때까지 잔소리한다
   const scold = !!summary?.lowStreak && total < GUIDE_RULES.lowScore;
   const scoldLine = GUIDE_RULES.scold[tier <= 1 ? "slave" : tier >= TIERS.length - 1 ? "king" : "noble"];
