@@ -129,6 +129,25 @@ module.exports = function setupGuide(app, db, extractUserName, deps = {}) {
     res.json({ ok: true, bonus: st.bonus });
   });
 
+  // ── 연체 에이징 순환: 한 번 나온 채무자는 다른 대상자를 한 바퀴 돈 뒤에야 다시 나온다 (올해 기록만 본다)
+  db.exec("CREATE TABLE IF NOT EXISTS guide_aging_seen (user_name TEXT NOT NULL, date TEXT NOT NULL, debtor_id TEXT NOT NULL, PRIMARY KEY(user_name, date, debtor_id))");
+  app.get("/api/guide/aging-seen", (req, res) => {
+    const me = myName(req);
+    if (!me) return res.status(401).json({ error: "login required" });
+    const today = todayStr();
+    const seen = {};
+    for (const r of db.prepare("SELECT debtor_id AS id, MAX(date) AS d FROM guide_aging_seen WHERE user_name=? AND date<? AND substr(date,1,4)=? GROUP BY debtor_id").all(me, today, today.slice(0, 4))) seen[r.id] = r.d;
+    res.json({ seen });
+  });
+  app.post("/api/guide/aging-seen", (req, res) => {
+    const me = myName(req);
+    if (!me) return res.status(401).json({ error: "login required" });
+    const ids = Array.isArray((req.body || {}).ids) ? req.body.ids.slice(0, 20).map(x => String(x).slice(0, 60)) : [];
+    const ins = db.prepare("INSERT OR IGNORE INTO guide_aging_seen (user_name, date, debtor_id) VALUES (?,?,?)");
+    db.transaction(() => { for (const id of ids) ins.run(me, todayStr(), id); })();
+    res.json({ ok: true });
+  });
+
   // ── 동료 응원 스티커: 오늘 100점을 채운 동료에게 👏 (점수 없음, 받은 응원은 본인에게만 보인다)
   db.exec("CREATE TABLE IF NOT EXISTS guide_cheer (date TEXT NOT NULL, from_user TEXT NOT NULL, to_user TEXT NOT NULL, PRIMARY KEY(date, from_user, to_user))");
   const planTotal = (u, date) => db.prepare("SELECT COALESCE(SUM(points),0) AS s FROM guide_scores WHERE user_name=? AND date=? AND mission!='surprise'").get(u, date).s;

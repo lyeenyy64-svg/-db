@@ -70,6 +70,12 @@ const debtorTouched = (it, rows) => it.debtorId != null && rows.some(r => {
   return !!m && String(m[1]) === String(it.debtorId);
 });
 
+// 에이징 대상 고르기: 아직 안 나온 사람을 오래된 순으로, 다 나왔으면 가장 오래전에 나온 사람부터 (같은 사람이 매일 나오지 않게 순환)
+const pickAging = (cands, n, seen, todayIds) => {
+  const last = id => (todayIds && todayIds.has(id) ? "9999" : (seen && seen[id]) || "");
+  return [...cands].sort((a, b) => { const la = last(String(a.id)), lb = last(String(b.id)); if (la !== lb) return la < lb ? -1 : 1; return (b.agingDays ?? 0) - (a.agingDays ?? 0); }).slice(0, n);
+};
+
 // 직전 영업일(주말·공휴일 제외, YYYY-MM-DD) — 공휴일은 guide_rules.json
 const prevBizDay = prevWorkday;
 
@@ -106,8 +112,8 @@ function buildMissions(ctx) {
     hint: `연체가 가장 오래된 채무자 ${n}명을 정밀 파악하고 조치·목표를 히스토리에 기록하세요`,
     items: () => {
       if (ctx.agingSnapRef?.current) return ctx.agingSnapRef.current;
-      const list = (ctx.agingBuckets || []).flatMap(b => b.items).filter(d => isMine(d.assignee))
-        .sort((x, y) => (y.agingDays ?? 0) - (x.agingDays ?? 0)).slice(0, n)
+      if (ctx.agingSeen == null) return []; // 순환 기록을 불러오기 전에는 목록을 고정하지 않는다
+      const list = pickAging((ctx.agingBuckets || []).flatMap(b => b.items).filter(d => isMine(d.assignee)), n, ctx.agingSeen)
         .map(d => ({ id: String(d.id), debtorId: d.id, title: d.name || "-", sub: `${d.category || ""} · 최근 입금/대여 후 ${d.agingDays}일 경과`, go: () => nav.debtor(d) }));
       if (list.length && ctx.agingSnapRef) ctx.agingSnapRef.current = list;
       return list;
@@ -372,7 +378,9 @@ const btn = { padding: "4px 10px", borderRadius: 6, fontSize: 11, fontWeight: 60
 export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, onClose, contactStats, agingStats }) {
   const [rows, setRows] = useState([]);          // 오늘 내가 입력한 기록
   const [awards, setAwards] = useState([]);      // 이미 지급된 점수 [{mission,itemId,points}]
-  const [loaded, setLoaded] = useState(false);
+  const [loadedBase, setLoaded] = useState(false);
+  const [agingSeen, setAgingSeen] = useState(null); // 이전에 에이징 대상으로 나온 채무자 {id: 마지막 날짜} — 불러오기 전엔 목록을 만들지 않는다
+  const loaded = loadedBase && agingSeen !== null;
   const [failed, setFailed] = useState(false);
   const [today] = useState(localToday);
   const posting = useRef(new Set());
@@ -411,13 +419,13 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
       const ms = buildMissions({
         data, today, isMine, getCaseEventDate, nav, awarded: awardedSet, userName: currentUser?.name,
         contactRows: (contactStats?.rows || []).filter(a => a !== "미배정" && isMine(a)), contactTable: contactStats?.table, contactSnapRef,
-        agingBuckets: agingStats?.buckets, agingSnapRef,
+        agingBuckets: agingStats?.buckets, agingSnapRef, agingSeen,
         pendingItems,
       });
       if (plan) for (const [k, pts] of plan) if (ms[k]) ms[k] = { ...ms[k], points: pts, fixed: true };
       return ms;
     },
-    [data, today, isMine, getCaseEventDate, nav, awardedSet, currentUser?.name, contactStats, agingStats, pendingItems, plan]
+    [data, today, isMine, getCaseEventDate, nav, awardedSet, currentUser?.name, contactStats, agingStats, agingSeen, pendingItems, plan]
   );
 
   // 퇴근 전 "내일 미리보기" — 다음 영업일 분할상환 대상, 에이징 다음 후보(오늘 대상 제외)
@@ -428,10 +436,9 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
       ? (data.installmentSchedules || []).filter(s => s.dueDate === date && isMine(s.assignee) && s.status !== "이월").map(s => s.debtorName || "-") : [];
     const agingN = (plan.find(p => p[0] === "aging" || p[0] === "aging1") || [])[0] === "aging" ? 3 : plan.some(p => p[0] === "aging1") ? 1 : 0;
     const todayIds = new Set((agingSnapRef.current || []).map(x => String(x.id)));
-    const aging = agingN ? (agingStats?.buckets || []).flatMap(b => b.items).filter(d => isMine(d.assignee) && !todayIds.has(String(d.id)))
-      .sort((x, y) => (y.agingDays ?? 0) - (x.agingDays ?? 0)).slice(0, agingN).map(d => d.name || "-") : [];
+    const aging = agingN ? pickAging((agingStats?.buckets || []).flatMap(b => b.items).filter(d => isMine(d.assignee)), agingN, agingSeen, todayIds).map(d => d.name || "-") : [];
     return inst.length || aging.length ? { date, inst, aging } : null;
-  }, [plan, today, data, isMine, agingStats, missions]);
+  }, [plan, today, data, isMine, agingStats, agingSeen, missions]);
 
   const award = useCallback(async (mission, itemId, points) => {
     const k = `${mission}|${itemId}`;
@@ -460,6 +467,14 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
     fetch("/api/pending-payments").then(r => r.ok ? r.json() : Promise.reject())
       .then(rows => { if (alive) setPendingItems(Array.isArray(rows) ? rows.slice(0, 10) : []); })
       .catch(() => { if (alive) setPendingItems([]); });
+    return () => { alive = false; };
+  }, []);
+
+  // 에이징 순환 기록 불러오기 (실패하면 빈 기록으로 진행)
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/guide/aging-seen").then(r => r.ok ? r.json() : Promise.reject())
+      .then(j => { if (alive) setAgingSeen(j.seen || {}); }).catch(() => { if (alive) setAgingSeen({}); });
     return () => { alive = false; };
   }, []);
 
@@ -526,6 +541,16 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
       if (s.done && !s.empty && s.items.some(i => !i.held) && !awardedSet.has(`${s.key}|__clear__`)) grant(s.key, "__clear__", STEP_POINTS);
     }
   }, [steps, loaded, failed, awardedSet, grant]);
+
+  // 오늘의 에이징 대상이 정해지면 서버에 기록 — 내일부터는 이 사람들 대신 다음 순서가 나온다
+  const agingPosted = useRef("");
+  useEffect(() => {
+    const ids = (agingSnapRef.current || []).map(x => String(x.id));
+    const key = ids.join(",");
+    if (!ids.length || agingPosted.current === key) return;
+    agingPosted.current = key;
+    fetch("/api/guide/aging-seen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }).catch(() => { agingPosted.current = ""; });
+  }, [steps]);
 
   const total = awards.reduce((n, a) => n + (a.points || 0), 0);
   const active = steps.filter(s => !s.skip);
