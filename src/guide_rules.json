@@ -6,6 +6,15 @@
   "lowScore": 70,
   "alertHour": 15,
   "alertMinSteps": 3,
+  "eveningHour": 17,
+  "eveningMinSteps": 3,
+  "streakTitles": [[3, "시동 걸린 사람"], [5, "꾸준함"], [10, "성실왕"], [20, "철인"], [40, "전설"]],
+  "stepLabels": {
+    "slackMail": "슬랙·이메일 업무처리", "keyIssues": "주요현안 확인", "todoCheck": "To Do List 확인", "notion": "노션 주요업무",
+    "aging": "연체 에이징 분석", "aging1": "연체 에이징 분석", "installment2": "분할상환 확인", "contact2": "CONTACT 현황",
+    "todoAdd": "To Do List 등록", "credit": "신용조회 결과", "legalTodo": "법무검토 결과 반영", "extraWork": "추가 잡업무",
+    "pendingAm": "오전 입금 미매칭", "pendingPm": "오후 입금 미매칭", "civilEvent": "민·형사 이벤트"
+  },
   "holidays": [
     "2026-12-25",
     "2027-01-01",

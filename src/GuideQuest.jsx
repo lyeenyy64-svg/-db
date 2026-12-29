@@ -5,6 +5,7 @@ import { GuideMinimi, GuideFireworks, TIERS, tierIndexOf, nextTierInfo } from ".
 import { GUIDE_PLANS, GUIDE_RULES, prevWorkday } from "./guideRules2027.js";
 import GuideSurprise from "./GuideSurprise.jsx";
 import GuideFortune from "./GuideFortune.jsx";
+import GuideProgress from "./GuideProgress.jsx";
 
 // ─── 업무 길라잡이 (데일리 미션) ───────────────────────────────────────────────
 // 담당자가 출근해서 뭘 할지 모를 때, 오늘 해야 할 일을 단계(미션)별로 순서대로 보여준다.
@@ -505,6 +506,8 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
   const current = active.find(s => !s.done);
   const allClear = loaded && active.length > 0 && !current;
   const yearTotal = (summary?.before || 0) + total;
+  const planToday = awards.filter(a => a.mission !== "surprise").reduce((n, a) => n + (a.points || 0), 0); // 돌발 미션 보너스는 100점 달성에서 제외
+  const etaText = (() => { const p = summary?.pace; if (!p || !nextTier || !p.date) return ""; if (p.date.slice(0, 4) !== today.slice(0, 4)) return " · 올해 안엔 어려워요"; return ` · 지금 속도면 ${Number(p.date.slice(5, 7))}/${Number(p.date.slice(8, 10))}`; })();
   const tier = tierIndexOf(yearTotal);
   const nextTier = nextTierInfo(yearTotal);
   // 직전 근무일 2일 연속 70점 미만이면 신분별 캐릭터가 오늘 70점을 넘길 때까지 잔소리한다
@@ -564,7 +567,7 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 14, fontWeight: 800 }}>업무 길라잡이 · {TIERS[tier].name}</div>
             <div style={{ fontSize: 11, opacity: 0.95 }}>오늘 <b>{total.toLocaleString()}</b>점 · {summary?.year || today.slice(0, 4)}년 누적 <b>{yearTotal.toLocaleString()}</b>점</div>
-            <div style={{ fontSize: 10, opacity: 0.85 }}>미션 {doneCount}/{active.length}{nextTier ? ` · ${nextTier.name}까지 ${nextTier.remain.toLocaleString()}점` : " · 최고 신분!"}</div>
+            <div style={{ fontSize: 10, opacity: 0.85 }}>미션 {doneCount}/{active.length}{nextTier ? ` · ${nextTier.name}까지 ${nextTier.remain.toLocaleString()}점${etaText}` : " · 최고 신분!"}</div>
           </div>
         </div>
         {!locked && <button onClick={onClose} aria-label="닫기" style={{ background: "none", color: "#fff", fontSize: 18, lineHeight: 1, cursor: "pointer", border: "none" }}>×</button>}
@@ -579,6 +582,7 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
             <GuideMinimi tier={tier} mood={mood} size={34} /><span>{speech}</span>
           </div>
         )}
+        {!locked && loaded && !failed && <GuideProgress summary={summary} planToday={planToday} />}
         {!locked && loaded && !failed && <GuideFortune userName={currentUser?.name} today={today} />}
         {!locked && loaded && !failed && <GuideSurprise onDone={refresh} />}
         {locked && <GuideLegalTip today={today} onDone={endTip} />}

@@ -108,4 +108,66 @@ const surpriseQuestion = wk => {
   return rules.surpriseQuestions[((n % L) + L) % L];
 };
 
-module.exports = { rules, fmt, todayStr, isWorkday, addDays, workdaysOfMonth, prevMonth, loadSchedule, offDaySet, mentions, isPlanUser, lowStreak, monthlyResults, monthlyText, weekKey, surpriseDay, surpriseQuestion };
+// 연속 달성: 직전 근무일부터 거꾸로 100점을 채운 날 수 (연차·출장·공휴일·주말은 끊지 않고 건너뜀). 오늘은 화면에서 더한다. 돌발 미션 보너스는 제외.
+function planDayMap(db, user, from, to) {
+  const m = new Map();
+  for (const r of db.prepare("SELECT date, SUM(points) AS s FROM guide_scores WHERE user_name=? AND date>=? AND date<? AND mission!='surprise' GROUP BY date").all(user, from, to)) m.set(r.date, r.s);
+  return m;
+}
+function streakInfo(db, user, today, sched) {
+  if (!isPlanUser(user)) return 0;
+  const off = offDaySet(user, sched), m = planDayMap(db, user, addDays(today, -200), today);
+  let n = 0, d = today;
+  for (let g = 0; g < 200; g++) {
+    d = addDays(d, -1);
+    if (!isWorkday(d) || off.has(d)) continue;
+    if ((m.get(d) || 0) >= rules.dayMax) n++; else break;
+  }
+  return n;
+}
+
+// 다음 신분까지 예상일: 최근 근무 20일 평균 점수로 남은 점수를 채우는 날 (연차·출장·공휴일 건너뜀). 기록이 3일 미만이면 날짜 없음.
+function paceInfo(db, user, today, before, sched) {
+  if (!isPlanUser(user)) return null;
+  const next = rules.tiers.find(t => t.min > before);
+  if (!next) return null;
+  const remain = next.min - before;
+  const off = offDaySet(user, sched), m = planDayMap(db, user, addDays(today, -90), today);
+  const vals = [];
+  let d = today;
+  for (let g = 0; g < 90 && vals.length < 20; g++) {
+    d = addDays(d, -1);
+    if (d < today.slice(0, 4) + "-01-01") break;
+    if (!isWorkday(d) || off.has(d)) continue;
+    vals.push(m.get(d) || 0);
+  }
+  if (vals.length < 3) return { name: next.name, remain, date: null };
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  if (avg <= 0) return { name: next.name, remain, date: null };
+  const need = Math.ceil(remain / avg);
+  let n = 0; d = today;
+  for (let g = 0; g < 1500 && n < need; g++) { d = addDays(d, 1); if (isWorkday(d) && !off.has(d)) n++; }
+  return { name: next.name, remain, date: n >= need ? d : null, avg: Math.round(avg) };
+}
+
+// 주간 한 줄 회고 (그 주의 마지막 근무일에 보여준다): 100점 채운 날 수, 가장 꾸준히 해낸 단계
+function weekReview(db, user, today, sched) {
+  if (!isPlanUser(user)) return null;
+  const wk = weekKey(today), days = [0, 1, 2, 3, 4].map(i => addDays(wk, i)).filter(isWorkday);
+  const show = days.length > 0 && days[days.length - 1] === today || process.env.GUIDE_REVIEW_ALWAYS === "1"; // 테스트: .env에 GUIDE_REVIEW_ALWAYS=1
+  const off = offDaySet(user, sched);
+  const upto = addDays(today, 1);
+  const worked = days.filter(x => x <= today && !off.has(x));
+  const rows = db.prepare("SELECT date, mission, SUM(points) AS s FROM guide_scores WHERE user_name=? AND date>=? AND date<? AND mission!='surprise' GROUP BY date, mission").all(user, wk, upto);
+  const perDay = new Map(), perMission = new Map();
+  for (const r of rows) {
+    perDay.set(r.date, (perDay.get(r.date) || 0) + r.s);
+    if (r.s > 0) { const o = perMission.get(r.mission) || { days: 0, pts: 0 }; o.days++; o.pts += r.s; perMission.set(r.mission, o); }
+  }
+  const days100 = worked.filter(x => (perDay.get(x) || 0) >= rules.dayMax).length;
+  let best = null;
+  for (const [k, o] of perMission) if (!best || o.days > best.days || (o.days === best.days && o.pts > best.pts)) best = { key: k, ...o };
+  return { show, days100, worked: worked.length, best: best ? best.key : null, bestDays: best ? best.days : 0 };
+}
+
+module.exports = { rules, fmt, todayStr, isWorkday, addDays, workdaysOfMonth, prevMonth, loadSchedule, offDaySet, mentions, isPlanUser, lowStreak, monthlyResults, monthlyText, weekKey, streakInfo, paceInfo, weekReview, surpriseDay, surpriseQuestion };

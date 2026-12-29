@@ -90,7 +90,9 @@ module.exports = function setupGuide(app, db, extractUserName, deps = {}) {
     // 직전 근무일 2일(연차·출장 제외) 연속 70점 미만이면 캐릭터가 잔소리한다 (2027 규칙 대상자만)
     let lowStreak = false;
     try { lowStreak = L.lowStreak(db, user, today, L.loadSchedule(db)); } catch { /* 일정을 못 읽으면 잔소리 생략 */ }
-    res.json({ year, before, prevDate, missedPrev: !prevHas && !!usedBefore, lowStreak });
+    let streak = 0, pace = null, week = null;
+    try { const sched = L.loadSchedule(db); streak = L.streakInfo(db, user, today, sched); pace = L.paceInfo(db, user, today, before, sched); week = L.weekReview(db, user, today, sched); } catch (e) { console.error("[guide-summary]", e.message); }
+    res.json({ year, before, prevDate, missedPrev: !prevHas && !!usedBefore, lowStreak, streak, pace, week });
   });
 
   // ── 주 1회 돌발 미션: 매주 정해진 하루에만 열린다 (날짜는 주 단위로 고정). 답을 내면 보너스 점수.
