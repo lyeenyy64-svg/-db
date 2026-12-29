@@ -22,6 +22,7 @@
   ],
   "plans": {
     "김준원": [["slackMail", 20], ["keyIssues", 10], ["todoCheck", 10], ["notion", 10], ["aging", 20], ["installment2", 20], ["contact2", 10]],
+    "조혜원": [["todoCheck", 10], ["pendingAm", 20], ["installment2", 20], ["aging1", 10], ["pendingPm", 20], ["civilEvent", 20]],
     "배현진": [["todoAdd", 10], ["installment2", 20], ["credit", 10], ["legalTodo", 30], ["aging1", 10], ["extraWork", 20]]
   },
   "tiers": [

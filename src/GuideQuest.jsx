@@ -113,7 +113,7 @@ function buildMissions(ctx) {
     detect: (it, rows) => debtorTouched(it, rows),
   });
 
-  return {
+  const M = {
     installment: {
       label: "오늘 분할상환 대상자", mode: "item", points: ITEM_POINTS, confirmEmpty: true,
       hint: "연락 후 채무자 히스토리에 글을 남기세요 (대상자 모두)",
@@ -336,6 +336,11 @@ function buildMissions(ctx) {
       stepDetect: rows => hitPath(rows, p => p.startsWith("/api/kv/manual_rehabilitations") || p.startsWith("/api/kv/rehab") || /case_notes_/.test(p)),
     },
   };
+  // 조혜원 2027 플랜: 오전/오후 입금내역 확인 · 미매칭처리 (없으면 [없음]으로 완료), 민·형사 이벤트 확인 (이벤트 없으면 [없음])
+  M.pendingAm = { ...M.pending, label: "오전 입금내역 확인 · 미매칭처리", hint: "오전 입금내역을 확인해 미매칭건을 처리하세요 (미매칭이 없으면 [없음])" };
+  M.pendingPm = { ...M.pending, label: "오후 입금내역 확인 · 미매칭처리", hint: "오후 입금내역을 확인해 미매칭건을 처리하세요 (미매칭이 없으면 [없음])" };
+  M.civilEvent = { ...M.civil, confirmEmpty: true, label: "민·형사 이벤트 확인", hint: "이벤트(7일 이내 기일)가 있으면 사건 진행내용을 히스토리에 추가하세요 (없으면 [없음])" };
+  return M;
 }
 
 // 폭죽: 3곳에서 터지는 점 파티클 (CSS 애니메이션 한 번)
