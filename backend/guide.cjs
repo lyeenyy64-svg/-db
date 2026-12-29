@@ -19,6 +19,10 @@ module.exports = function setupGuide(app, db, extractUserName, deps = {}) {
     CREATE INDEX IF NOT EXISTS idx_guide_scores_date ON guide_scores(date);
   `);
 
+  L.seedHolidays(db);
+  L.refreshHolidays(db, true);
+  app.use("/api/guide", (req, res, next) => { L.refreshHolidays(db); next(); }); // 공휴일은 월간 주요일정 기준 — 달력에서 바꾸면 바로 반영
+
   const todayStr = () => {
     const d = new Date();
     const p = n => String(n).padStart(2, "0");

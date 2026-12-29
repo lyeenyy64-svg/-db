@@ -8,7 +8,18 @@ export const GUIDE_RULES = rules;
 export const GUIDE_RULES_VERSION = rules.version;
 export const GUIDE_DAY_MAX = rules.dayMax;
 export const GUIDE_PLANS = rules.plans;
-const HOL = new Set(rules.holidays);
+let HOL = new Set(rules.holidays);
+// 월간 주요일정의 '공휴일' 일정이 있으면 그것을 기준으로 한다 (없으면 guide_rules.json 목록) — 서버(guide_lib.cjs)와 같은 규칙
+export const applyScheduleHolidays = (sched) => {
+  const set = new Set();
+  for (const s of Array.isArray(sched) ? sched : []) {
+    if (!s || s.type !== "holiday" || !s.date) continue;
+    const end = s.endDate && s.endDate >= s.date ? s.endDate : s.date;
+    const d = new Date(`${s.date}T00:00:00`); let guard = 0;
+    while (fmt(d) <= end && guard++ < 40) { set.add(fmt(d)); d.setDate(d.getDate() + 1); }
+  }
+  HOL = set.size ? set : new Set(rules.holidays);
+};
 
 const p2 = n => String(n).padStart(2, "0");
 const fmt = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;

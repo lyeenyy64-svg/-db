@@ -80,7 +80,7 @@ module.exports = function startGuideJobs(db, slack) {
     console.log(`[guide-monthly] ${prev} 월 결산 발송`);
   }
 
-  const tick = () => { afternoonAlert().catch(e => console.error("[guide-alert]", e.message)); eveningCheck().catch(e => console.error("[guide-evening]", e.message)); monthlyReport().catch(e => console.error("[guide-monthly]", e.message)); };
+  const tick = () => { L.refreshHolidays(db); afternoonAlert().catch(e => console.error("[guide-alert]", e.message)); eveningCheck().catch(e => console.error("[guide-evening]", e.message)); monthlyReport().catch(e => console.error("[guide-monthly]", e.message)); };
   setTimeout(tick, 30 * 1000).unref();
   setInterval(tick, 5 * 60 * 1000).unref();
 };

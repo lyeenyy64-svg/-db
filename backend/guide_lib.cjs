@@ -6,7 +6,7 @@ const rules = require(path.join(__dirname, "..", "src", "guide_rules.json"));
 const p2 = n => String(n).padStart(2, "0");
 const fmt = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 const parse = s => new Date(`${s}T00:00:00`);
-const HOL = new Set(rules.holidays);
+let HOL = new Set(rules.holidays); // 월간 주요일정의 '공휴일' 일정이 있으면 그것이 기준 (refreshHolidays), 없으면 guide_rules.json 목록
 const todayStr = () => fmt(new Date());
 const isWorkday = s => { const d = parse(s).getDay(); return d !== 0 && d !== 6 && !HOL.has(s); };
 const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return fmt(d); };
@@ -45,6 +45,36 @@ function offDaySet(user, sched) {
     while (d <= end && guard++ < 370) { set.add(d); d = addDays(d, 1); }
   }
   return set;
+}
+
+// 월간 주요일정(type=holiday)에서 공휴일 날짜 집합 — 일정이 하나라도 있으면 그것만 기준으로 삼는다 (임시공휴일 추가·삭제를 달력에서 바로 반영)
+function holidaysFromSchedule(sched) {
+  const set = new Set();
+  for (const s of sched) {
+    if (!s || s.type !== "holiday" || !s.date) continue;
+    const end = s.endDate && s.endDate >= s.date ? s.endDate : s.date;
+    let d = s.date, guard = 0;
+    while (d <= end && guard++ < 40) { set.add(d); d = addDays(d, 1); }
+  }
+  return set;
+}
+let holAt = 0;
+function refreshHolidays(db, force) {
+  if (!force && Date.now() - holAt < 30000) return;
+  holAt = Date.now();
+  try { const set = holidaysFromSchedule(loadSchedule(db)); HOL = set.size ? set : new Set(rules.holidays); } catch { /* 기존 값 유지 */ }
+}
+// 최초 1회: 2027 법정 공휴일을 월간 주요일정에 '공휴일'로 등록해 둔다 (이후엔 달력에서 추가·수정·삭제)
+function seedHolidays(db) {
+  try {
+    if (db.prepare("SELECT 1 FROM kv_store WHERE key='guide_holidays_seed_v1'").get()) return;
+    const cur = loadSchedule(db);
+    if (!cur.some(s => s && s.type === "holiday")) {
+      const add = Object.entries(rules.holidayNames || {}).map(([date, name]) => ({ id: "MSC-HOL-" + date, date, endDate: date, type: "holiday", text: name, detail: "", createdAt: new Date().toISOString() }));
+      db.prepare("INSERT INTO kv_store (key, value, updated_at) VALUES ('manual_monthly_schedule', ?, datetime('now','localtime')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at").run(JSON.stringify([...cur, ...add]));
+    }
+    db.prepare("INSERT OR REPLACE INTO kv_store (key, value) VALUES ('guide_holidays_seed_v1', '1')").run();
+  } catch (e) { console.error("[guide-holiday-seed]", e.message); }
 }
 
 const isPlanUser = user => !!rules.plans[user];
@@ -197,4 +227,4 @@ function weekReview(db, user, today, sched) {
   return { show, days100, worked: worked.length, best: best ? best.key : null, bestDays: best ? best.days : 0 };
 }
 
-module.exports = { rules, fmt, todayStr, isWorkday, addDays, workdaysOfMonth, prevMonth, loadSchedule, offDaySet, mentions, isPlanUser, lowStreak, monthlyResults, monthlyText, weekKey, streakInfo, paceInfo, weekReview, surpriseDay, surpriseQuestion };
+module.exports = { rules, fmt, todayStr, isWorkday, addDays, workdaysOfMonth, prevMonth, loadSchedule, offDaySet, mentions, isPlanUser, lowStreak, monthlyResults, monthlyText, refreshHolidays, seedHolidays, weekKey, streakInfo, paceInfo, weekReview, surpriseDay, surpriseQuestion };

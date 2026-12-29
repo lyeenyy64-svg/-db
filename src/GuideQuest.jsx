@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import GuideBreak from "./GuideBreak.jsx";
 import GuideLegalTip from "./GuideLegalTip.jsx";
 import { GuideMinimi, GuideFireworks, TIERS, tierIndexOf, nextTierInfo } from "./GuideMinimi.jsx";
-import { GUIDE_PLANS, GUIDE_RULES, prevWorkday, nextWorkday } from "./guideRules2027.js";
+import { GUIDE_PLANS, GUIDE_RULES, prevWorkday, nextWorkday, applyScheduleHolidays } from "./guideRules2027.js";
 import GuideSurprise from "./GuideSurprise.jsx";
 import GuideFortune from "./GuideFortune.jsx";
 import GuideProgress from "./GuideProgress.jsx";
@@ -414,6 +414,7 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
   const order = plan ? plan.map(p => p[0]) : (USER_ORDER[currentUser?.name] || DEFAULT_ORDER);
   const awardedSet = useMemo(() => new Set(awards.map(a => `${a.mission}|${a.itemId}`)), [awards]);
   const pointsOf = useMemo(() => new Map(awards.map(a => [`${a.mission}|${a.itemId}`, a.points || 0])), [awards]);
+  useMemo(() => applyScheduleHolidays(data.monthlySchedule), [data.monthlySchedule]); // 공휴일은 월간 주요일정 기준
   const missions = useMemo(
     () => {
       const ms = buildMissions({
