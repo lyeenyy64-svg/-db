@@ -129,6 +129,28 @@ module.exports = function setupGuide(app, db, extractUserName, deps = {}) {
     res.json({ ok: true, bonus: st.bonus });
   });
 
+  // ── 동료 응원 스티커: 오늘 100점을 채운 동료에게 👏 (점수 없음, 받은 응원은 본인에게만 보인다)
+  db.exec("CREATE TABLE IF NOT EXISTS guide_cheer (date TEXT NOT NULL, from_user TEXT NOT NULL, to_user TEXT NOT NULL, PRIMARY KEY(date, from_user, to_user))");
+  const planTotal = (u, date) => db.prepare("SELECT COALESCE(SUM(points),0) AS s FROM guide_scores WHERE user_name=? AND date=? AND mission!='surprise'").get(u, date).s;
+  app.get("/api/guide/cheer", (req, res) => {
+    const me = myName(req);
+    if (!me) return res.status(401).json({ error: "login required" });
+    const date = todayStr();
+    const candidates = Object.keys(L.rules.plans).filter(u => u !== me && planTotal(u, date) >= L.rules.dayMax)
+      .map(name => ({ name, sent: !!db.prepare("SELECT 1 FROM guide_cheer WHERE date=? AND from_user=? AND to_user=?").get(date, me, name) }));
+    const received = db.prepare("SELECT from_user FROM guide_cheer WHERE date=? AND to_user=? ORDER BY rowid").all(date, me).map(r => r.from_user);
+    res.json({ candidates, received });
+  });
+  app.post("/api/guide/cheer", (req, res) => {
+    const me = myName(req);
+    if (!me) return res.status(401).json({ error: "login required" });
+    const to = String((req.body || {}).to || "");
+    const date = todayStr();
+    if (!L.rules.plans[to] || to === me || planTotal(to, date) < L.rules.dayMax) return res.status(409).json({ error: "not available" });
+    db.prepare("INSERT OR IGNORE INTO guide_cheer (date, from_user, to_user) VALUES (?,?,?)").run(date, me, to);
+    res.json({ ok: true });
+  });
+
   // 월 결산 미리보기 (슬랙 발송 전 확인용) — 연차·출장·공휴일 비례 환산 포함
   app.get("/api/guide/monthly-preview", (req, res) => {
     if (!myName(req)) return res.status(401).json({ error: "login required" });

@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import GuideBreak from "./GuideBreak.jsx";
 import GuideLegalTip from "./GuideLegalTip.jsx";
 import { GuideMinimi, GuideFireworks, TIERS, tierIndexOf, nextTierInfo } from "./GuideMinimi.jsx";
-import { GUIDE_PLANS, GUIDE_RULES, prevWorkday } from "./guideRules2027.js";
+import { GUIDE_PLANS, GUIDE_RULES, prevWorkday, nextWorkday } from "./guideRules2027.js";
 import GuideSurprise from "./GuideSurprise.jsx";
 import GuideFortune from "./GuideFortune.jsx";
 import GuideProgress from "./GuideProgress.jsx";
+import GuideCheer from "./GuideCheer.jsx";
 
 // ─── 업무 길라잡이 (데일리 미션) ───────────────────────────────────────────────
 // 담당자가 출근해서 뭘 할지 모를 때, 오늘 해야 할 일을 단계(미션)별로 순서대로 보여준다.
@@ -113,6 +114,11 @@ function buildMissions(ctx) {
     },
     detect: (it, rows) => debtorTouched(it, rows),
   });
+
+  // 분할상환 입금이 이틀 이상 밀린 내 담당 건 (최근 30일 내 예정분, 완납·이월 제외) — 확인을 돕는 표시일 뿐 점수와 무관
+  const lateDays = s => Math.round((new Date(today) - new Date(s.dueDate)) / 86400000);
+  const lateInst = () => (data.installmentSchedules || []).filter(s => s.dueDate && isMine(s.assignee) && !["완납", "이월"].includes(s.status) && lateDays(s) >= 2 && lateDays(s) <= 30)
+    .sort((a, b) => lateDays(b) - lateDays(a));
 
   const M = {
     installment: {
@@ -298,12 +304,20 @@ function buildMissions(ctx) {
     installment2: {
       label: "분할상환 대상자 (어제 · 오늘)", mode: "item", confirmEmpty: true,
       hint: "어제(직전 영업일)·오늘 분할 대상자에게 연락하고 채무자 히스토리에 기록하세요",
+      notice: () => {
+        const late = lateInst();
+        if (!late.length) return "";
+        return `⚠️ 이틀 이상 밀린 분할 ${late.length}건: ` + late.slice(0, 5).map(s => `${s.debtorName || "-"}(${lateDays(s)}일)`).join(", ") + (late.length > 5 ? ` 외 ${late.length - 5}건` : "");
+      },
       items: () => {
         const prev = prevBizDay(today);
+        const lateBy = new Map();
+        for (const s of lateInst()) lateBy.set(String(s.debtorId), Math.max(lateBy.get(String(s.debtorId)) || 0, lateDays(s)));
         return (data.installmentSchedules || [])
           .filter(s => (s.dueDate === today || s.dueDate === prev) && isMine(s.assignee) && (s.status !== "이월" || awarded.has(`installment2|${s.id}`)))
           .map(s => ({
             id: String(s.id), title: s.debtorName || "-", debtorId: s.debtorId,
+            badge: lateBy.has(String(s.debtorId)) ? `⚠ ${lateBy.get(String(s.debtorId))}일 밀림` : "",
             sub: `${s.dueDate === today ? "오늘" : "어제"} · ${s.brand || ""} · 예정 ${Number(s.scheduledAmount || 0).toLocaleString()}원 · ${s.status || "미납"}`,
             go: () => {
               const d = debtorById.get(s.debtorId) || debtors.find(x => x.name === s.debtorName && x.brand === s.brand);
@@ -405,6 +419,19 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
     },
     [data, today, isMine, getCaseEventDate, nav, awardedSet, currentUser?.name, contactStats, agingStats, pendingItems, plan]
   );
+
+  // 퇴근 전 "내일 미리보기" — 다음 영업일 분할상환 대상, 에이징 다음 후보(오늘 대상 제외)
+  const preview = useMemo(() => {
+    if (!plan) return null;
+    const date = nextWorkday(today);
+    const inst = plan.some(p => p[0] === "installment2")
+      ? (data.installmentSchedules || []).filter(s => s.dueDate === date && isMine(s.assignee) && s.status !== "이월").map(s => s.debtorName || "-") : [];
+    const agingN = (plan.find(p => p[0] === "aging" || p[0] === "aging1") || [])[0] === "aging" ? 3 : plan.some(p => p[0] === "aging1") ? 1 : 0;
+    const todayIds = new Set((agingSnapRef.current || []).map(x => String(x.id)));
+    const aging = agingN ? (agingStats?.buckets || []).flatMap(b => b.items).filter(d => isMine(d.assignee) && !todayIds.has(String(d.id)))
+      .sort((x, y) => (y.agingDays ?? 0) - (x.agingDays ?? 0)).slice(0, agingN).map(d => d.name || "-") : [];
+    return inst.length || aging.length ? { date, inst, aging } : null;
+  }, [plan, today, data, isMine, agingStats, missions]);
 
   const award = useCallback(async (mission, itemId, points) => {
     const k = `${mission}|${itemId}`;
@@ -583,6 +610,14 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
           </div>
         )}
         {!locked && loaded && !failed && <GuideProgress summary={summary} planToday={planToday} />}
+        {!locked && loaded && !failed && plan && <GuideCheer />}
+        {!locked && loaded && !failed && plan && preview && (allClear || new Date().getHours() >= 16) && (
+          <div style={{ padding: "8px 10px", marginBottom: 10, borderRadius: 10, background: "rgba(99,102,241,.08)", fontSize: 12, lineHeight: 1.6, color: "var(--tp)" }}>
+            <div style={{ fontWeight: 800 }}>🌙 내일 미리보기 ({preview.date.slice(5).replace("-", "/")})</div>
+            {preview.inst.length > 0 && <div>분할상환 대상 {preview.inst.length}건: {preview.inst.slice(0, 4).join(", ")}{preview.inst.length > 4 ? ` 외 ${preview.inst.length - 4}건` : ""}</div>}
+            {preview.aging.length > 0 && <div>에이징 다음 후보: {preview.aging.join(", ")}</div>}
+          </div>
+        )}
         {!locked && loaded && !failed && <GuideFortune userName={currentUser?.name} today={today} />}
         {!locked && loaded && !failed && <GuideSurprise onDone={refresh} />}
         {locked && <GuideLegalTip today={today} onDone={endTip} />}
@@ -608,6 +643,7 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
             <div style={{ fontSize: 11, fontWeight: 700, color: "var(--acc)" }}>STEP {active.indexOf(current) + 1} / {active.length}</div>
             <div style={{ fontSize: 15, fontWeight: 800, color: "var(--tp)", margin: "2px 0" }}>{current.m.label}</div>
             <div style={{ fontSize: 11, color: "var(--tm)", marginBottom: 8 }}>{current.m.hint} · {current.m.fixed ? `완료 시 ${current.m.points}점` : <>{current.m.mode === "step" ? `완료 시 ${current.m.points}점` : `건당 ${current.m.points}점`} + 단계 보너스 {STEP_POINTS}점</>}</div>
+            {current.m.notice && current.m.notice() && <div style={{ fontSize: 11, fontWeight: 700, color: "#b45309", background: "rgba(245,158,11,.12)", borderRadius: 8, padding: "5px 8px", marginBottom: 8 }}>{current.m.notice()}</div>}
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {current.items.map(it => (
                 <div key={it.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 8, background: (it.held || it.wip) ? "rgba(148,163,184,.18)" : it.done ? "rgba(16,185,129,.1)" : "var(--bg2)" }}>

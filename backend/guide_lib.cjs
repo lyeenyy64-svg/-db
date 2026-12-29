@@ -67,6 +67,26 @@ function lowStreak(db, user, today, sched) {
 
 // 월 결산: 본인 근무일(평일 − 공휴일 − 연차·출장) 기준으로 환산해 구간을 정한다.
 //   환산점수 = 월 획득점수 ÷ (본인 근무일 × 100) × (기준일수 21 × 100)
+// 그 달 MVP 단계(가장 길게 연속으로 해낸 단계)와 가장 많이 놓친 단계 — 연차·출장·공휴일은 건너뛰고 연속으로 센다
+function stepHighlights(db, user, ym, sched) {
+  const plan = rules.plans[user]; if (!plan) return null;
+  const off = offDaySet(user, sched), eligible = workdaysOfMonth(ym).filter(x => !off.has(x));
+  const rows = db.prepare("SELECT date, mission, SUM(points) AS s FROM guide_scores WHERE user_name=? AND substr(date,1,7)=? AND mission!='surprise' GROUP BY date, mission").all(user, ym);
+  const days = {};
+  for (const r of rows) if (r.s > 0) (days[r.mission] = days[r.mission] || new Set()).add(r.date);
+  let mvp = null, weak = null;
+  for (const [key] of plan) {
+    const set = days[key] || new Set();
+    let run = 0, best = 0;
+    for (const d of eligible) { if (set.has(d)) { run++; if (run > best) best = run; } else run = 0; }
+    const cnt = eligible.filter(d => set.has(d)).length;
+    if (best > 0 && (!mvp || best > mvp.run || (best === mvp.run && cnt > mvp.days))) mvp = { key, run: best, days: cnt };
+    const missed = eligible.length - cnt;
+    if (!weak || missed > weak.missed) weak = { key, missed };
+  }
+  return { mvp, weak };
+}
+
 function monthlyResults(db, ym, sched) {
   const wd = workdaysOfMonth(ym);
   return Object.keys(rules.plans).map(user => {
@@ -75,7 +95,7 @@ function monthlyResults(db, ym, sched) {
     const eff = wd.filter(x => !off.has(x)).length;
     const norm = eff > 0 ? Math.round(score / (eff * rules.dayMax) * rules.refDays * rules.dayMax) : null;
     const band = norm == null ? null : rules.monthlyBands.find(b => norm >= b.min) || null;
-    return { user, score, workdays: wd.length, effDays: eff, offDays: wd.length - eff, norm, band };
+    return { user, score, workdays: wd.length, effDays: eff, offDays: wd.length - eff, norm, band, hl: stepHighlights(db, user, ym, sched) };
   });
 }
 
@@ -88,6 +108,13 @@ function monthlyText(ym, results) {
     const b = r.band;
     const tail = b ? `${b.emoji} *${b.label}*${b.note ? ` — ${b.note}` : ""}` : "";
     lines.push(`• ${r.user} — ${r.score.toLocaleString()}점 → 환산 ${r.norm.toLocaleString()}점${adj} ${tail}`.trimEnd());
+    const lab = k => rules.stepLabels[k] || k;
+    if (r.hl && r.hl.mvp) lines.push(`    ⭐ 이번 달 MVP 단계: ${lab(r.hl.mvp.key)} (최장 연속 ${r.hl.mvp.run}일)`);
+    const bands = rules.monthlyBands; // 큰 구간부터 정렬돼 있음 — 맨 아래가 경고장
+    if ((!b || b.min === bands[bands.length - 1].min) && bands.length > 1 && r.hl && r.hl.weak) { // 경고장 구간(또는 그 아래)
+      const up = b ? bands[bands.length - 2] : bands[bands.length - 1];
+      lines.push(`    💡 다음 달 회복 가이드: '${lab(r.hl.weak.key)}' 단계를 ${r.hl.weak.missed}일 놓쳤어요. 이 단계부터 챙기고, 근무일 평균 하루 ${Math.ceil(up.min / rules.refDays)}점이면 ${b ? `${up.label} 구간으로 올라가요` : "월 상벌 구간에 들어가요"}.`);
+    }
   }
   lines.push("", "_환산점수 = 월 획득점수 ÷ (근무일 × 100) × 2,100_");
   return lines.join("\n");

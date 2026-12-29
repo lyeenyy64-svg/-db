@@ -14,3 +14,4 @@ const p2 = n => String(n).padStart(2, "0");
 const fmt = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 export const isWorkday = (ymd) => { const d = new Date(`${ymd}T00:00:00`).getDay(); return d !== 0 && d !== 6 && !HOL.has(ymd); };
 export const prevWorkday = (ymd) => { const d = new Date(`${ymd}T00:00:00`); do { d.setDate(d.getDate() - 1); } while (!isWorkday(fmt(d))); return fmt(d); };
+export const nextWorkday = (ymd) => { const d = new Date(`${ymd}T00:00:00`); do { d.setDate(d.getDate() + 1); } while (!isWorkday(fmt(d))); return fmt(d); };
