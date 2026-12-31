@@ -304,7 +304,7 @@ function buildMissions(ctx) {
     },
     extraWork: {
       label: "기타 추가 잡업무 (선택)", mode: "check", extra: true,
-      hint: "행정·품의 등 잡업무를 했다면 등록하세요. 하지 않았다면 [패스] (패스는 점수 없음)",
+      hint: "행정·품의 등 잡업무를 했다면 등록하세요. 하지 않았다면 [확인](점수 획득) 또는 [패스](점수 없음)",
       items: () => [{ id: "extraWork", title: "추가 잡업무 등록", sub: "등록하면 To Do 완료 칸에 자동 기재됩니다" }],
     },
     installment2: {
@@ -698,6 +698,7 @@ export default function GuideQuest({ data, currentUser, getCaseEventDate, nav, o
                   style={{ flex: 1, minWidth: 0, padding: "6px 8px", borderRadius: 6, border: "1px solid var(--brd)", background: "var(--bg2)", color: "var(--tp)", fontSize: 12 }} />
                 <button disabled={!extraText.trim()} style={{ ...btn, background: "var(--acc)", color: "#fff", border: "none", opacity: extraText.trim() ? 1 : 0.5 }}
                   onClick={() => { nav.addDoneTodo(extraText.trim()); setExtraText(""); grant(current.key, "step", current.m.points); }}>등록</button>
+                <button style={{ ...btn, background: "var(--acc)", color: "#fff", border: "none" }} onClick={() => grant(current.key, "step", current.m.points)}>확인</button>
                 <button style={btn} onClick={() => grant(current.key, "pass", 0)}>패스</button>
               </div>
             )}
